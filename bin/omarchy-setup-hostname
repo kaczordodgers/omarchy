@@ -34,6 +34,10 @@ new=$(uname -n)
 # keeps finding the old <host>.local until the next reboot.
 sudo systemctl try-restart avahi-daemon.service || true
 
+# CUPS keeps the old <host>.local as the address of its shared printers until it
+# starts again. On a hangup it first lets a running print finish, up to 30 s.
+sudo systemctl kill --kill-whom=main -s HUP cups.service 2>/dev/null || true
+
 # A Chromium-based browser refuses to start on a profile whose SingletonLock, a
 # symlink to <host>-<pid>, names another host, so the locks follow the rename.
 config="${XDG_CONFIG_HOME:-$HOME/.config}"

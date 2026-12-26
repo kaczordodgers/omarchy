@@ -335,6 +335,11 @@ cat >"$HOSTNAME_TMPDIR/bin/sudo" <<EOF
 case "\$*" in
 "hostnamectl set-hostname "*) echo "\$3" >"$HOSTNAME_TMPDIR/hostname" ;;
 "systemctl try-restart avahi-daemon.service") cp "$HOSTNAME_TMPDIR/hostname" "$HOSTNAME_TMPDIR/avahi-name" ;;
+"systemctl kill --kill-whom=main -s HUP cups.service")
+  cp "$HOSTNAME_TMPDIR/avahi-name" "$HOSTNAME_TMPDIR/cups-name"
+  echo "Failed to kill unit cups.service: Unit cups.service not loaded." >&2
+  exit 1
+  ;;
 esac
 EOF
 chmod +x "$HOSTNAME_TMPDIR/bin/uname" "$HOSTNAME_TMPDIR/bin/sudo"
@@ -352,13 +357,16 @@ hostname_locks() {
   [[ ! -L $hostname_config/vivaldi/SingletonLock ]] && cat "$hostname_config/vivaldi/SingletonLock"
 }
 
-PATH="$HOSTNAME_TMPDIR/bin:$PATH" HOME="$HOSTNAME_TMPDIR" "$ROOT/bin/omarchy-setup-hostname" my-box-2
+PATH="$HOSTNAME_TMPDIR/bin:$PATH" HOME="$HOSTNAME_TMPDIR" "$ROOT/bin/omarchy-setup-hostname" my-box-2 2>"$HOSTNAME_TMPDIR/errors"
 [[ $(hostname_locks) == $'my-box-2-4242\nmy-box-2-77\nmy-box-2-9\nother-host-4242\nmy-box-4242' ]] ||
   fail "a hostname change re-points only the browser locks naming the old host"
 pass "a hostname change re-points only the browser locks naming the old host"
 [[ $(cat "$HOSTNAME_TMPDIR/avahi-name" 2>/dev/null) == "my-box-2" ]] ||
   fail "a hostname change restarts Avahi under the new name"
 pass "a hostname change restarts Avahi under the new name"
+[[ $(cat "$HOSTNAME_TMPDIR/cups-name" 2>/dev/null) == "my-box-2" && ! -s $HOSTNAME_TMPDIR/errors ]] ||
+  fail "a hostname change reloads CUPS after Avahi, quietly when CUPS is not running"
+pass "a hostname change reloads CUPS after Avahi, quietly when CUPS is not running"
 
 make_tmpdir FONT_TMPDIR
 mkdir -p "$FONT_TMPDIR/.config/foot" "$FONT_TMPDIR/.config/kitty" \
