@@ -322,13 +322,17 @@ assert(#check({ class = "foot", pid = plain_pid, floating = false, fullscreen = 
 LUA
 pass "native Linux Steam games fullscreen on open without affecting dialogs or other apps"
 
-# A cursor at rest keeps the display controller of some Macs from idling, so it
-# hides there and stays where it is on every other machine.
-for machine in "apple,t8132 3" "apple,t8103 none"; do
-  read -r chip expected <<<"$machine"
-  mkdir -p "$tmpdir/$chip/device-tree"
-  printf '%s\0' "$chip" apple,arm-platform >"$tmpdir/$chip/device-tree/compatible"
-  timeout=$(OMARCHY_PROC_ROOT="$tmpdir/$chip" OMARCHY_PATH="$ROOT" lua - <<'LUA'
+# A cursor at rest keeps the panel of some MacBooks from idling, so it hides
+# there and stays where it is on every other machine, a Mac mini with the same
+# chip included.
+for machine in "apple,j713 apple,t8132 1 3" "apple,j773g apple,t8132 0 none" "apple,j313 apple,t8103 1 none"; do
+  read -r board chip lid expected <<<"$machine"
+  fixture="$tmpdir/$board"
+  mkdir -p "$fixture/device-tree" "$fixture/input/input0/capabilities"
+  printf '%s\0' "$board" "$chip" apple,arm-platform >"$fixture/device-tree/compatible"
+  printf '%s\n' "$lid" >"$fixture/input/input0/capabilities/sw"
+  timeout=$(OMARCHY_PROC_ROOT="$fixture" OMARCHY_INPUT_CLASS_PATH="$fixture/input" OMARCHY_ACPI_LID_PATH="$fixture/none" \
+    OMARCHY_DMI_CHASSIS_TYPE_PATH="$fixture/none" OMARCHY_PATH="$ROOT" lua - <<'LUA'
 package.path = os.getenv("OMARCHY_PATH") .. "/?.lua;" .. package.path
 local timeout = "none"
 hl = { config = function(c) timeout = c.cursor.inactive_timeout end }
@@ -336,10 +340,10 @@ require("default.hypr.helpers")
 require("default.hypr.idle-cursor")
 print(timeout)
 LUA
-  ) || fail "the resting cursor setting loads on $chip"
-  [[ $timeout == "$expected" ]] || fail "a resting cursor hides only on Macs that need it" "$chip: $timeout"
+  ) || fail "the resting cursor setting loads on $board"
+  [[ $timeout == "$expected" ]] || fail "a resting cursor hides only on MacBooks that need it" "$board: $timeout"
 done
-pass "a resting cursor hides only on Macs that need it"
+pass "a resting cursor hides only on MacBooks that need it"
 
 # games.lua keeps the touchpad live while typing and hides an idle cursor only
 # while a game window has focus, and puts back the configured values, including
