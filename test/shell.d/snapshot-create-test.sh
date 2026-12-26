@@ -110,6 +110,34 @@ printf '#!/bin/bash\necho limine\n' >"$fake_bin/omarchy-boot-backend"
 rm "$fake_bin/omarchy-boot-sync"
 pass "until the switch finishes, snapshot create needs no systemd-boot entry"
 
+# Snapper keeps only the youngest snapshots, so retries of an update that stopped
+# must not push out the one from before it.
+cat >"$fake_bin/snapper" <<'STUB'
+#!/bin/bash
+case "$*" in
+  *list-configs*) printf 'config,subvolume\nroot,/\n' ;;
+  *" list "*) echo number; cat "$SNAPSHOTS" ;;
+  *" create "*) echo $(($(tail -n 1 "$SNAPSHOTS") + 1)) | tee -a "$SNAPSHOTS" ;;
+  *"cleanup number") tail -n 5 "$SNAPSHOTS" >"$SNAPSHOTS.new"; mv "$SNAPSHOTS.new" "$SNAPSHOTS" ;;
+esac
+STUB
+export SNAPSHOTS="$test_tmp/snapshots"
+echo 10 >"$SNAPSHOTS"
+for_update() {
+  HOME="$test_tmp/home" PATH="$fake_bin:$PATH" bash "$snapshot" create --for-update >/dev/null
+}
+update_record="$test_tmp/home/.local/state/omarchy/update-snapshot"
+for _ in {1..6}; do for_update; done
+grep -qx 11 "$SNAPSHOTS" || fail "retries keep the snapshot from before the update" "$(cat "$SNAPSHOTS")"
+touch -d '2 days ago' "$update_record"
+for_update
+[[ $(tail -n 1 "$SNAPSHOTS") == 12 ]] || fail "an update days later takes its own snapshot" "$(cat "$SNAPSHOTS")"
+sed -i '/^12$/d' "$SNAPSHOTS"
+echo 20 >>"$SNAPSHOTS"
+for_update
+[[ $(tail -n 1 "$SNAPSHOTS") == 21 ]] || fail "a deleted snapshot is not kept for a retry" "$(cat "$SNAPSHOTS")"
+pass "retries of an update that stopped keep the snapshot from before it"
+
 # Snapper being deliberately absent is the one skip that stays quiet, and the
 # update has to keep treating it as such.
 cat >"$fake_bin/omarchy-cmd-missing" <<'STUB'
@@ -125,7 +153,7 @@ status=$?
 set -e
 
 (( status == 127 )) || fail "snapshot create exits 127 without snapper" "got $status"
-grep -qF 'omarchy-snapshot create || (($? == 127))' "$ROOT/bin/omarchy-update" ||
+grep -qF 'omarchy-snapshot create --for-update || (($? == 127))' "$ROOT/bin/omarchy-update" ||
   fail "update ignores only the missing-snapper exit code"
 pass "snapshot create keeps the quiet 127 path for systems without snapper"
 

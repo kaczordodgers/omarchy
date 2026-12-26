@@ -61,12 +61,29 @@ create)
 
   echo -e "\e[32m$(omarchy-i18n snapshot.create)\e[0m"
 
+  # Cleanup keeps the five youngest, so a snapshot for every retry of an update
+  # that stopped would push out the one from before its first try. Within a day,
+  # a retry keeps that one instead. omarchy-update removes the record when done.
+  update_record="$HOME/.local/state/omarchy/update-snapshot"
   root_number=""
-  for config in "${CONFIGS[@]}"; do
-    number=$(sudo snapper -c "$config" create -c number -d "$DESC" -p)
-    [[ $config == "root" ]] && root_number=$number
-    sudo snapper -c "$config" cleanup number
-  done
+  if [[ ${2:-} == "--for-update" && -n $(find "$update_record" -mmin -1440 2>/dev/null) ]]; then
+    root_number=$(<"$update_record")
+    sudo snapper -c root --csvout list --columns number | grep -Fxq -- "$root_number" || root_number=""
+  fi
+
+  if [[ -n $root_number ]]; then
+    echo "$(omarchy-i18n snapshot.keptForRetry "$root_number")"
+  else
+    for config in "${CONFIGS[@]}"; do
+      number=$(sudo snapper -c "$config" create -c number -d "$DESC" -p)
+      [[ $config == "root" ]] && root_number=$number
+      sudo snapper -c "$config" cleanup number
+    done
+    if [[ ${2:-} == "--for-update" && -n $root_number ]]; then
+      mkdir -p "${update_record%/*}"
+      printf '%s\n' "$root_number" >"$update_record"
+    fi
+  fi
 
   # On systemd-boot the snapshot's boot entry is built by omarchy-boot-sync;
   # wait for it, and check it is there, so an update only goes ahead once its

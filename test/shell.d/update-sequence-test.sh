@@ -188,6 +188,19 @@ for step in omarchy-migrate omarchy-restart-shell omarchy-hook omarchy-update-au
 done
 pass "a blocked package upgrade stops the update before it migrates"
 
+# The record of the snapshot before a stopped update outlives the failure, for a
+# retry, and goes once an update finishes, or the next one would take none.
+update_record="$SUDO_TEST_HOME/.local/state/omarchy/update-snapshot"
+mkdir -p "${update_record%/*}"
+echo 9 >"$update_record"
+for step in omarchy-migrate omarchy-update-boot; do
+  if FAILING_STEP=$step run_update -y; then fail "a failed $step passes for a whole update"; fi
+  [[ -f $update_record ]] || fail "a failed $step forgets the snapshot from before the update"
+done
+run_update -y || fail "a retry that works reports a failure"
+[[ ! -e $update_record ]] || fail "a finished update still keeps the old snapshot for a retry"
+pass "only a finished update forgets the snapshot from before it"
+
 # Optional tools may fail after system packages have already changed. Finish
 # AUR work, verify boot files and release Stay Awake before offering a reboot.
 FAILING_STEP=omarchy-update-mise run_update -y || fail "a failed mise update prevents system update completion"

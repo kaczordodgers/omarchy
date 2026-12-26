@@ -124,7 +124,8 @@ omarchy-update
   │       before the snapshot since the cache lives on the snapshotted subvolume
   ├─ create snapper snapshot (skipped silently without snapper; snapper
   │  installed but unconfigured fails the snapshot loudly, pointing at
-  │  install/config/snapper.sh, and the update continues without one)
+  │  install/config/snapper.sh, and the update continues without one). A retry
+  │  within a day of an update that stopped keeps the snapshot from before it
   ├─ omarchy-update-stay-awake start
   ├─ run system-package updates
   ├─ pair Apple Silicon graphics packages with linux-aurora 7.3 or later

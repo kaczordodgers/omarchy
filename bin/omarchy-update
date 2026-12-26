@@ -143,7 +143,7 @@ if [[ ${1:-} == "-y" ]] || omarchy-update-confirm; then
   # 127 means Snapper is deliberately absent. Any other failure already said
   # what went wrong, and a missing snapshot is not worth blocking an update
   # over, but it must not pass for one either.
-  omarchy-snapshot create || (($? == 127)) ||
+  omarchy-snapshot create --for-update || (($? == 127)) ||
     echo -e "\e[33m$(omarchy-i18n update.noSnapshot)\e[0m" >&2
 
   omarchy-update-stay-awake start
@@ -234,6 +234,8 @@ if [[ ${1:-} == "-y" ]] || omarchy-update-confirm; then
   fi
 
   if (( boot_verified )); then
+    # Done, so the next update takes a snapshot of its own.
+    rm -f "$HOME/.local/state/omarchy/update-snapshot"
     "$OMARCHY_PATH/bin/omarchy-update-restart" --reboot-only
   else
     echo -e "\e[31m\n$(omarchy-i18n update.bootUnverified "omarchy update")\e[0m" >&2
