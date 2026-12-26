@@ -128,6 +128,39 @@ STUB
     (( $(grep -cFx "mount --no-user-interaction -b $test_device" "$test_tmp/calls.log") == 3 )) ||
     fail "a freshly unlocked drive is mounted once UDisks2 allows it" "$(cat "$test_tmp/calls.log")"
   pass "a freshly unlocked drive is mounted once UDisks2 allows it"
+
+  # What udisksctl says for an NTFS volume that Windows left flagged dirty.
+  cat >"$fake_bin/udisksctl" <<'STUB'
+#!/bin/bash
+printf 'udisksctl %s\n' "$*" >>"$TEST_LOG"
+if [[ $* != *"-o ro"* ]]; then
+  printf 'Error mounting %s: GDBus.Error:org.freedesktop.UDisks2.Error.Failed: wrong fs type, bad option, bad superblock\n' "$4" >&2
+  exit 1
+fi
+STUB
+
+  cat >"$fake_bin/lsblk" <<'STUB'
+#!/bin/bash
+[[ $2 == "FSTYPE" ]] && echo ntfs
+STUB
+
+  cat >"$fake_bin/omarchy-notification-send" <<'STUB'
+#!/bin/bash
+printf 'notification %s\n' "$3" >>"$TEST_LOG"
+touch "$TEST_LOG.mounted"
+STUB
+  printf '#!/bin/bash\necho "$1"\n' >"$fake_bin/omarchy-i18n"
+  chmod +x "$fake_bin/omarchy-notification-send" "$fake_bin/omarchy-i18n"
+
+  : >"$test_tmp/calls.log"
+  rm -f "$test_tmp/calls.log.mounted"
+  TEST_LOG="$test_tmp/calls.log" TEST_OBJECT="/org/freedesktop/UDisks2/block_devices/${test_device##*/}" PATH="$fake_bin:$PATH" \
+    timeout 8 bash "$ROOT/bin/omarchy-drive-automount" || true
+  [[ $(<"$test_tmp/calls.log") == "udisksctl mount --no-user-interaction -b $test_device
+udisksctl mount --no-user-interaction -b $test_device -o ro
+notification drive.readOnlyTitle" ]] ||
+    fail "an NTFS drive that can't be written to is mounted read-only, and says so" "$(cat "$test_tmp/calls.log")"
+  pass "an NTFS drive that can't be written to is mounted read-only, and says so"
 fi
 
 # --- omarchy-drive-mount and omarchy-drive-unmount ---

@@ -168,6 +168,8 @@
   "drive.newLoginPassword": "New password for login and drive encryption",
   "drive.newPassword": "New encryption password",
   "drive.passwordThatOpens": "Encryption password that opens %1 now (the new one if the change went through)",
+  "drive.readOnlyBody": "Windows may not have closed it cleanly. Eject it safely in Windows to write to it again.",
+  "drive.readOnlyTitle": "Windows drive is read-only",
   "drive.select": "Select drive",
   "files.selectFile": "Select file",
   "firstRun.agentBody": "Let your favorite agent help with Omarchy.",

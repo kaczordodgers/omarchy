@@ -31,10 +31,22 @@ mount_filesystem() {
 
   until error=$(udisksctl mount --no-user-interaction -b "$dev" 2>&1 >/dev/null); do
     if [[ $error != *NotAuthorizedCanObtain* ]] || (( --tries == 0 )); then
-      return 1
+      mount_ntfs_read_only "$dev"
+      return
     fi
     sleep 0.2
   done
+}
+
+# Windows leaves an NTFS volume flagged dirty after Fast Startup or when it is
+# unplugged without ejecting. The kernel then refuses to mount it for writing,
+# but still mounts it read-only.
+mount_ntfs_read_only() {
+  local dev=$1
+
+  [[ $(lsblk -dno FSTYPE "$dev") == "ntfs" ]] || return 1
+  udisksctl mount --no-user-interaction -b "$dev" -o ro >/dev/null 2>&1 || return 1
+  omarchy-notification-send -g "󰋊" "$(omarchy-i18n drive.readOnlyTitle)" "$(omarchy-i18n drive.readOnlyBody)"
 }
 
 handle_block_device() {
