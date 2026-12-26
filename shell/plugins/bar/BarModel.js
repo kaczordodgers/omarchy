@@ -616,11 +616,13 @@ function parseCutouts(text) {
 
 // The described panel this screen is, as { panel, scale } where scale turns
 // the panel's physical pixels into logical ones, or null. `mode` is the
-// output's physical mode as Hyprland reports it ({ width, height, transform }).
+// output's physical mode as Hyprland reports it ({ width, height, transform,
+// availableModes }).
 // Qt's devicePixelRatio is a whole number even at a fractional scale, so the
 // logical size times it rebuilds the mode only at whole scales; that stands in
-// just until Hyprland's answer arrives. A mode Hyprland reports that matches no
-// panel has no cutout.
+// just until Hyprland's answer arrives. A mode the display driver scales onto
+// the whole panel has the cutout too, scaled with it: it has the shape of a
+// panel whose own mode the output also offers. Any other mode has no cutout.
 function cutoutPanel(cutouts, screenName, logicalWidth, logicalHeight, devicePixelRatio, mode) {
   var name = String(screenName || "")
   var logical = Number(logicalWidth)
@@ -646,7 +648,23 @@ function cutoutPanel(cutouts, screenName, logicalWidth, logicalHeight, devicePix
     if (Math.abs(width - panel.width) <= 4 && Math.abs(height - panel.height) <= 4)
       return { panel: panel, scale: logical / width }
   }
+  for (var j = 0; j < list.length; j++) {
+    var native = list[j]
+    if (name.indexOf(native.connector) !== 0) continue
+    // Drivers round a scaled mode's height to a few pixels.
+    if (Math.abs(height - width * native.height / native.width) <= 4 && offersMode(mode, native.width, native.height))
+      return { panel: native, scale: logical / native.width }
+  }
   return null
+}
+
+// Whether the output offers this size among its modes ("2560x1664@60.00Hz").
+function offersMode(mode, width, height) {
+  var modes = (mode && mode.availableModes) || []
+  for (var i = 0; i < modes.length; i++) {
+    if (String(modes[i]).indexOf(width + "x" + height + "@") === 0) return true
+  }
+  return false
 }
 
 // The cutout at the top of this screen, in logical pixels, or 0.

@@ -45,6 +45,25 @@ assertEqual(bar.notchSpan(wide, 'top', 'DP-1', 2560, 1440, 1, mode(2560, 1440), 
 assertEqual(bar.notchSpan(wide, 'top', 'eDP-1', 1512, 982, 2, mode(3024, 1964), 2000), 185, 'an override wider than the screen falls back to the described width')
 assertEqual(bar.notchSpan(wide, 'bottom', 'eDP-1', 1512, 982, 2, mode(3024, 1964), 0), 0, 'a bottom bar has no notch to split around')
 
+// A display driver can offer modes it scales onto the whole panel, so the
+// cutout scales with them. The output's own mode among the offered ones names
+// the panel; the shape alone doesn't.
+const air = bar.parseCutouts(JSON.stringify({ panels: [
+  { connector: 'eDP', width: 3024, height: 1964, top: 64 },
+  { connector: 'eDP', width: 2560, height: 1664, top: 56, cutoutWidth: 320 }
+] }))
+const airModes = ['2560x1664@60.00Hz', '5120x3328@60.00Hz', '4268x2776@60.00Hz', '3840x2496@60.00Hz', '3412x2216@60.00Hz', '2944x1912@60.00Hz', '2048x1332@60.00Hz']
+const offered = (width, height, availableModes, transform = 0) => ({ width, height, transform, availableModes })
+for (const [width, height] of airModes.map(name => name.split('@')[0].split('x').map(Number))) {
+  const screen = [width / 2, height / 2, 2, offered(width, height, airModes), 0]
+  assertEqual(bar.notchFloor(air, 'top', 'eDP-1', ...screen), Math.ceil(56 * width / 2 / 2560), `a ${width}x${height} mode keeps the bar as tall as the notch`)
+  assertEqual(bar.notchSpan(air, 'top', 'eDP-1', ...screen), Math.ceil(320 * width / 2 / 2560), `a ${width}x${height} mode splits the bar around the notch`)
+}
+assertEqual(bar.notchFloor(air, 'top', 'eDP-1', 1920, 1248, 2, offered(3840, 2496, ['3840x2496@60.00Hz']), 0), 0, 'a panel of the same shape without the described mode has no notch')
+assertEqual(bar.notchFloor(air, 'top', 'eDP-1', 1920, 1200, 2, offered(3840, 2400, airModes), 0), 0, 'a mode that leaves the notch rows out has no notch')
+assertEqual(bar.notchFloor(air, 'top', 'DP-1', 1920, 1248, 2, offered(3840, 2496, airModes), 0), 0, 'a scaled mode on an external monitor has no notch')
+assertEqual(bar.notchFloor(air, 'top', 'eDP-1', 1920, 1248, 2, offered(3840, 2496, airModes, 2), 0), 0, 'a scaled mode turned upside down has no notch at its top')
+
 assertDeepEqual(bar.notchFit(40, 100, 40, 80, 20), { begin: true, box: true, end: true }, 'an exact fit keeps all sections')
 assertDeepEqual(bar.notchFit(39, 99, 40, 80, 20), { begin: false, box: true, end: false }, 'the clock stays when only its neighbours overflow')
 assertDeepEqual(bar.notchFit(40, 79, 40, 80, 20), { begin: true, box: false, end: false }, 'a crowded right side leaves the left side alone')
