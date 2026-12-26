@@ -90,6 +90,14 @@ if [[ $exec_line =~ (^|[[:space:]])(\$TERMINAL|xdg-terminal-exec)[[:space:]].*-e
   exit 0
 fi
 
+# The Windows VM is more than its launcher, and the menu offers to remove it only
+# while the launcher is there. Its own removal asks before it deletes the disk.
+if [[ $desktop_name == "windows-vm" ]] && is_user_desktop_file; then
+  echo "terminal"
+  setsid omarchy-launch-floating-terminal-with-presentation "omarchy-windows-vm remove" &>/dev/null &
+  exit 0
+fi
+
 if is_user_desktop_file; then
   display_name="${entry_name:-$desktop_name}"
   rm -f -- "$desktop_file"

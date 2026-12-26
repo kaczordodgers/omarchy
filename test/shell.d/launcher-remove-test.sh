@@ -112,6 +112,25 @@ pass "launcher remove deletes user-owned desktop files"
 (( ${#lines[@]} == 3 )) || fail "launcher remove does not notify for user-owned desktop files" "$(printf '%s\n' "${lines[@]}")"
 pass "launcher remove does not notify for user-owned desktop files"
 
+write_fake_command omarchy-launch-floating-terminal-with-presentation presentation
+cat >"$tmp_dir/data/applications/windows-vm.desktop" <<'DESKTOP'
+[Desktop Entry]
+Name=Windows
+Exec=omarchy-launch-app -- omarchy-windows-vm launch
+DESKTOP
+
+windows_output="$("$ROOT/bin/omarchy-remove-launcher-entry" windows-vm.desktop Windows)"
+for _ in {1..50}; do
+  grep -q '^presentation:' "$TEST_LOG" && break
+  sleep 0.1
+done
+mapfile -t lines <"$TEST_LOG"
+
+[[ -f $tmp_dir/data/applications/windows-vm.desktop ]] || fail "launcher remove leaves the Windows launcher to the VM's own removal"
+[[ $windows_output == "terminal" ]] || fail "launcher remove announces the terminal for the Windows VM" "$windows_output"
+[[ ${lines[3]} == "presentation::omarchy-windows-vm remove" ]] || fail "launcher remove opens the Windows VM's own removal" "${lines[3]}"
+pass "launcher remove hands the Windows VM to its own removal"
+
 # Traversal or option-shaped desktop IDs must be rejected before resolving paths.
 cat >"$tmp_dir/data/escaped.desktop" <<'DESKTOP'
 [Desktop Entry]
