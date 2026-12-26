@@ -160,6 +160,20 @@ else
   skip "ImageMagick or Ghostscript not installed; skipping wide-gamut photos"
 fi
 
+# A video resolution caps the shorter side and never enlarges.
+if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then
+  while read -r source expected; do
+    ffmpeg -loglevel error -y -f lavfi -i "color=s=$source:d=0.1" -c:v ffv1 "$tmp/video.mkv" </dev/null
+    transcode "$tmp/video.mkv" mp4 720p </dev/null
+    size=$(ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0:s=x "$tmp/video-720p.mp4")
+    [[ $size == "$expected" ]] || fail "omarchy-media-transcode fits a $source video in 720p" "$size"
+    rm "$tmp/video-720p.mp4"
+  done <<<$'1920x1080 1280x720\n1080x1920 720x1280\n321x181 320x180'
+  pass "omarchy-media-transcode caps the shorter side of a video and never enlarges it"
+else
+  skip "ffmpeg not installed; skipping video sizes"
+fi
+
 # omarchy-transcode percent-encodes file:// clipboard URIs for paths with spaces and special chars.
 cat >"$tmp/bin/file" <<'SH'
 #!/bin/bash

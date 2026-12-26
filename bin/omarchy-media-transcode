@@ -91,17 +91,22 @@ transcode_picture() {
 
 transcode_video() {
   local input="$1" format="$2" resolution="$3" output="$4"
-  local scale
+  local side scale
 
   case "$resolution" in
-  4k) scale='scale=-2:2160' ;;
-  1080p) scale='scale=-2:1080' ;;
-  720p) scale='scale=-2:720' ;;
+  4k) side=2160 ;;
+  1080p) side=1080 ;;
+  720p) side=720 ;;
   *)
     echo "Invalid video resolution: $resolution" >&2
     return 1
     ;;
   esac
+
+  # Cap the shorter side, so upright videos keep their size, and never enlarge.
+  # Encoders need even sizes.
+  side="2*trunc(min($side,min(iw,ih))/2)"
+  scale="scale='if(gt(iw,ih),-2,$side)':'if(gt(iw,ih),$side,-2)'"
 
   case "$format" in
   mp4)
