@@ -438,6 +438,12 @@ ctx.addClipboardJson(JSON.stringify({ type: 'text', text: 'copied-first' }))
 insertEmoji()
 ctx.addClipboardJson(JSON.stringify({ type: 'text', text: 'newer' }))
 assertEqual(ctx.persistableEntry.text, 'newer', 'clipboard keeps a newer copy made during an emoji insert')
+ctx.transientCopyUntil = 0
+ctx.addClipboardJson(JSON.stringify({ type: 'sensitive' }))
+const runsBeforePassword = persistRuns.length
+insertEmoji()
+emptyClipboard()
+assertEqual(persistRuns.length, runsBeforePassword, 'clipboard restores nothing when an emoji follows a password')
 
 const emojisQml = fs.readFileSync(path.join(root, 'shell/plugins/emojis/Emojis.qml'), 'utf8')
 const pickerCalls = []
