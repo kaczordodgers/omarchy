@@ -650,6 +650,8 @@ if stripped[:2] == ["connection", "modify"]:
         write_s("eth0_dns", args[args.index("ipv4.dns") + 1])
     if "802-11-wireless.band" in args:
         write_s("band_pin", args[args.index("802-11-wireless.band") + 1])
+    if os.environ.get("TEST_FAIL_AUTOCONNECT") == "1" and "connection.autoconnect" in args:
+        raise SystemExit(1)
     raise SystemExit(0)
 
 if stripped[:2] == ["connection", "up"]:
@@ -861,6 +863,14 @@ printf 'mistyped-psk\n' | TEST_SAVED_SIXONLY=1 TEST_FAIL_UP=1 wifi_cli connect S
 grep -q "hasło" "$NET_STATE_DIR/nmcli.log" && fail "saved PSK leaked into nmcli argv"
 printf 'changed-psk\n' | TEST_SAVED_SIXONLY=1 wifi_cli connect SixOnly --password-stdin >/dev/null
 [[ $(<"$NET_STATE_DIR/saved_psk") == "changed-psk" ]] || fail "an accepted passphrase must be kept"
+printf 'newer-psk\n' | TEST_SAVED_SIXONLY=1 TEST_FAIL_AUTOCONNECT=1 wifi_cli connect SixOnly --password-stdin >/dev/null 2>&1 &&
+  fail "a failed autoconnect change should fail the command"
+[[ $(<"$NET_STATE_DIR/saved_psk") == "newer-psk" ]] || fail "an error after the join must not bring the old passphrase back"
+printf 'short\n' >"$NET_STATE_DIR/saved_psk"
+: >"$NET_STATE_DIR/nmcli.log"
+printf 'mistyped-psk\n' | TEST_SAVED_SIXONLY=1 TEST_FAIL_UP=1 wifi_cli connect SixOnly --password-stdin >/dev/null 2>&1 || true
+grep -q "wifi-sec.key-mgmt wpa-psk" "$NET_STATE_DIR/nmcli.log" ||
+  fail "a passphrase that cannot be put back must not stop the key-mgmt rollback" "$(<"$NET_STATE_DIR/nmcli.log")"
 pass "wifi CLI connect keeps the saved passphrase when a new one is refused"
 
 : >"$NET_STATE_DIR/nmcli.log"
