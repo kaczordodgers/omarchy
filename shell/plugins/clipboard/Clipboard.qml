@@ -21,6 +21,8 @@ Item {
   property bool historyLoaded: false
   property var pendingEntries: []
   property var persistableEntry: null
+  property var liveEntry: null
+  property double transientCopyUntil: 0
   property string expectingPersistedKey: ""
   property bool textWatcherEmpty: false
   property bool imageWatcherEmpty: false
@@ -164,6 +166,14 @@ Item {
     persistProc.running = true
   }
 
+  // The emoji picker pastes through a sensitive copy that it drops at once. Keep
+  // the entry it takes the clipboard from, even one we restored ourselves, so the
+  // empty clipboard it leaves behind is filled again.
+  function expectTransientCopy() {
+    root.persistableEntry = root.liveEntry
+    root.transientCopyUntil = Date.now() + 1000
+  }
+
   function handleWatcherEmpty(source) {
     if (source === "text") root.textWatcherEmpty = true
     else if (source === "image") root.imageWatcherEmpty = true
@@ -181,6 +191,7 @@ Item {
     // and a restore cannot start while one is running, so it must not expect an echo.
     var entry = root.persistableEntry
     root.persistableEntry = null
+    root.liveEntry = null
     if (entry && !persistProc.running && root.inHistory(ClipboardHistory.entryKey(entry))) root.persistEntry(entry)
   }
 
@@ -197,10 +208,13 @@ Item {
       return
     }
 
+    if (parsed.type === "sensitive" && Date.now() < root.transientCopyUntil) return
+
     // A sensitive, blank or failed copy is not an entry, and leaves nothing to restore.
     var normalized = ClipboardHistory.normalizeEntry(parsed)
     if (!normalized) {
       root.persistableEntry = null
+      root.liveEntry = null
       return
     }
 
@@ -220,6 +234,7 @@ Item {
       return
     }
 
+    root.liveEntry = normalized
     root.addClipboardEntry(normalized)
   }
 

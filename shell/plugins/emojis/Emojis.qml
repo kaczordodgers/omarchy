@@ -152,6 +152,8 @@ Item {
   function applySelected(emoji) {
     if (!emoji) return
     root.dismiss()
+    if (root.shell && typeof root.shell.callIfLoaded === "function")
+      root.shell.callIfLoaded("omarchy.clipboard", "expectTransientCopy", "")
     Quickshell.execDetached([root.omarchyPath + "/bin/omarchy-menu-emoji-insert", emoji])
   }
 

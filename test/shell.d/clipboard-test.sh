@@ -190,6 +190,7 @@ const qmlFns = [
   clipboardQml.match(/function addClipboardEntry\(entry\) \{[\s\S]*?\n  \}/)[0],
   clipboardQml.match(/function inHistory\(key\) \{[\s\S]*?\n  \}/)[0],
   clipboardQml.match(/function persistEntry\(entry\) \{[\s\S]*?\n  \}/)[0],
+  clipboardQml.match(/function expectTransientCopy\(\) \{[\s\S]*?\n  \}/)[0],
   clipboardQml.match(/function handleWatcherEmpty\(source\) \{[\s\S]*?\n  \}/)[0],
   clipboardQml.match(/function addClipboardJson\(line\) \{[\s\S]*?\n  \}/)[0],
   clipboardQml.match(/function confirmClearHistory\(\) \{[\s\S]*?\n  \}/)[0]
@@ -203,6 +204,8 @@ const ctx = {
   historyLoaded: false,
   pendingEntries: [],
   persistableEntry: null,
+  liveEntry: null,
+  transientCopyUntil: 0,
   expectingPersistedKey: '',
   textWatcherEmpty: false,
   imageWatcherEmpty: false,
@@ -406,6 +409,52 @@ ctx.addClipboardJson(JSON.stringify({ type: 'text', text: 'solo-watcher' }))
 ctx.addClipboardJson(JSON.stringify({ type: 'empty', source: 'text' }))
 assertEqual(persistRuns.length, runsBeforeSolo + 1, 'clipboard persists when all currently running watchers report empty')
 ctx.imageWatchProc.running = true
+
+// 11. The emoji picker pastes through a sensitive copy that is gone at once. The
+// entry it replaced comes back, also after a restore of our own, and a newer copy
+// made during the insert stays in charge.
+const insertEmoji = () => {
+  ctx.expectTransientCopy()
+  ctx.addClipboardJson(JSON.stringify({ type: 'sensitive' }))
+}
+const emptyClipboard = () => {
+  ctx.addClipboardJson(JSON.stringify({ type: 'empty', source: 'text' }))
+  ctx.addClipboardJson(JSON.stringify({ type: 'empty', source: 'image' }))
+}
+const runsBeforeEmoji = persistRuns.length
+ctx.addClipboardJson(JSON.stringify({ type: 'text', text: 'copied-first' }))
+insertEmoji()
+emptyClipboard()
+assertEqual(persistRuns.length, runsBeforeEmoji + 1, 'clipboard restores the entry an emoji insert replaced')
+assertEqual(persistRuns[persistRuns.length - 1].payload, JSON.stringify('copied-first'), 'clipboard restores the text copied before the emoji')
+ctx.addClipboardJson(JSON.stringify({ type: 'text', text: 'copied-first' }))
+insertEmoji()
+emptyClipboard()
+assertEqual(persistRuns.length, runsBeforeEmoji + 2, 'clipboard restores its own restored copy after a second emoji')
+ctx.addClipboardJson(JSON.stringify({ type: 'text', text: 'copied-first' }))
+emptyClipboard()
+assertEqual(persistRuns.length, runsBeforeEmoji + 2, 'clipboard restores only once per emoji')
+ctx.addClipboardJson(JSON.stringify({ type: 'text', text: 'copied-first' }))
+insertEmoji()
+ctx.addClipboardJson(JSON.stringify({ type: 'text', text: 'newer' }))
+assertEqual(ctx.persistableEntry.text, 'newer', 'clipboard keeps a newer copy made during an emoji insert')
+
+const emojisQml = fs.readFileSync(path.join(root, 'shell/plugins/emojis/Emojis.qml'), 'utf8')
+const pickerCalls = []
+const picker = {
+  omarchyPath: '/omarchy',
+  dismiss() {},
+  shell: { callIfLoaded(...args) { pickerCalls.push(args) } },
+  Quickshell: { execDetached(argv) { pickerCalls.push(argv) } }
+}
+picker.root = picker
+require('vm').runInNewContext(emojisQml.match(/function applySelected\(emoji\) \{[\s\S]*?\n  \}/)[0], picker)
+picker.applySelected('😀')
+assertDeepEqual(
+  pickerCalls,
+  [['omarchy.clipboard', 'expectTransientCopy', ''], ['/omarchy/bin/omarchy-menu-emoji-insert', '😀']],
+  'emoji picker announces its copy to the clipboard before it inserts'
+)
 
 const utilQml = fs.readFileSync(path.join(root, 'shell/Commons/Util.qml'), 'utf8')
 const utilCtx = { Style: { touchpadScrollFactor: 2.5 } }
