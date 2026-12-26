@@ -18,6 +18,12 @@ candidates=$(grep -rlE '^ManagedOOM(MemoryPressure|Swap)=kill' "$ROOT/default/sy
   fail "systemd-oomd kill candidacy must be set on app.slice and nowhere else: $candidates"
 pass "only user app scopes are systemd-oomd kill candidates"
 
+# Leaving the setting out lets another package's drop-in for app.slice turn the
+# swap kill back on, as Aurora's 10-aurora-oomd.conf does on Macs.
+[[ $(sed -n 's/^ManagedOOMSwap=//p' "$oomd_slice" | tail -n 1) == "auto" ]] ||
+  fail "app.slice must turn the swap kill off explicitly" "$(<"$oomd_slice")"
+pass "app.slice turns the systemd-oomd swap kill off explicitly"
+
 recover="$ROOT/bin/omarchy-system-login-recover"
 tmpdir=$(mktemp -d)
 trap 'rm -rf "$tmpdir"' EXIT
