@@ -138,6 +138,34 @@ for_update
 [[ $(tail -n 1 "$SNAPSHOTS") == 21 ]] || fail "a deleted snapshot is not kept for a retry" "$(cat "$SNAPSHOTS")"
 pass "retries of an update that stopped keep the snapshot from before it"
 
+# On systemd-boot, a snapshot that never got a boot entry can't be restored, so a
+# retry tries for a new one.
+rm "$update_record"
+printf '#!/bin/bash\necho systemd-boot\n' >"$fake_bin/omarchy-boot-backend"
+printf '#!/bin/bash\n[[ ! -e $SNAPSHOTS.sync-fails ]]\n' >"$fake_bin/omarchy-boot-sync"
+chmod +x "$fake_bin/omarchy-boot-sync"
+export OMARCHY_BOOT_SYSTEMD_MARKER="$test_tmp/snapper-plugin" OMARCHY_BOOT_STORE="$test_tmp/boot-store"
+: >"$OMARCHY_BOOT_SYSTEMD_MARKER"
+mkdir -p "$OMARCHY_BOOT_STORE"
+: >"$OMARCHY_BOOT_STORE/entries"
+if for_update 2>/dev/null; then fail "a snapshot without a boot entry passes for an update"; fi
+printf 'snapshot-23\tomarchy.efi@snapshot-23\tSnapshot 23\n' >"$OMARCHY_BOOT_STORE/entries"
+for_update || fail "a retry keeps a snapshot that got no boot entry" "$(cat "$SNAPSHOTS")"
+for_update || fail "a retry loses the snapshot that has a boot entry" "$(cat "$SNAPSHOTS")"
+touch "$SNAPSHOTS.sync-fails"
+if for_update 2>/dev/null; then fail "a failed boot sync passes for an update"; fi
+rm "$SNAPSHOTS.sync-fails"
+for_update || fail "a failed boot sync loses the snapshot from before the update" "$(cat "$SNAPSHOTS")"
+[[ $(tail -n 1 "$SNAPSHOTS") == 23 ]] || fail "a snapshot with a boot entry is kept for a retry" "$(cat "$SNAPSHOTS")"
+if HOME="$test_tmp/home" PATH="$fake_bin:$PATH" bash "$snapshot" create >/dev/null 2>&1; then
+  fail "a snapshot by hand without a boot entry passes"
+fi
+grep -qsx 23 "$update_record" || fail "a snapshot by hand forgets the one from before the update"
+unset OMARCHY_BOOT_SYSTEMD_MARKER OMARCHY_BOOT_STORE
+rm "$fake_bin/omarchy-boot-sync"
+printf '#!/bin/bash\necho limine\n' >"$fake_bin/omarchy-boot-backend"
+pass "a retry keeps only a snapshot that can get a boot entry"
+
 # Snapper being deliberately absent is the one skip that stays quiet, and the
 # update has to keep treating it as such.
 cat >"$fake_bin/omarchy-cmd-missing" <<'STUB'

@@ -91,8 +91,15 @@ create)
   # a snapshot to a boot image (omarchy-boot-systemd's snapper plugin comes
   # with the finish): its rollback point is in Limine's menu.
   if [[ $backend == "systemd-boot" && -f ${OMARCHY_BOOT_SYSTEMD_MARKER:-/usr/lib/snapper/plugins/20-omarchy-boot} ]]; then
-    if ! sudo omarchy-boot-sync sync >/dev/null ||
-      { [[ -n $root_number ]] && ! grep -q "^snapshot-$root_number"$'\t' "${OMARCHY_BOOT_STORE:-/var/lib/omarchy/boot}/entries"; }; then
+    has_entry=1
+    if ! sudo omarchy-boot-sync sync >/dev/null; then
+      has_entry=0
+    elif [[ -n $root_number ]] && ! grep -q "^snapshot-$root_number"$'\t' "${OMARCHY_BOOT_STORE:-/var/lib/omarchy/boot}/entries"; then
+      has_entry=0
+      # The sync worked and still gave it no entry, so a retry takes a new one.
+      [[ ${2:-} != "--for-update" ]] || rm -f "$update_record" || true
+    fi
+    if (( ! has_entry )); then
       echo -e "\e[33m$(omarchy-i18n snapshot.bootEntryFailed)\e[0m" >&2
       exit 1
     fi
