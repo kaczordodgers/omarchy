@@ -98,6 +98,7 @@ add_caller_to_group() {
 
 setup_xbox_controllers() {
   local kernels kernel offered pattern pinned=false
+  local packages=(xpadneo-dkms)
 
   # linux-omarchy ships xpadneo prebuilt and signed, the only kind Secure Boot loads; other kernels, or a prebuilt one behind the kernel, use DKMS.
   # Kernels are the packages owning a modules.builtin, which the tree kernel-modules-hook keeps for the running one is not.
@@ -115,7 +116,11 @@ setup_xbox_controllers() {
     # Both packages conflict with xpadneo-dkms, so --ask 4 swaps out a DKMS install in one transaction.
     pacman -S --noconfirm --needed --ask 4 linux-omarchy-xpadneo xpadneo
   else
-    pacman -S --noconfirm --needed xpadneo-dkms
+    # Macs come without kernel headers, and Aurora's kernel is built with Clang, so DKMS needs LLVM too.
+    if grep -qx linux-aurora <<<"$kernels"; then
+      packages+=(linux-aurora-headers clang lld llvm)
+    fi
+    pacman -S --noconfirm --needed "${packages[@]}"
   fi
 
   # Load xpadneo for Bluetooth controllers while keeping xpad available for USB controllers

@@ -68,6 +68,27 @@ grep -A1 'xpadneo.conf' "$tmp/calls" | grep -Fxq hid_xpadneo && grep -Fxq 'modpr
 grep -q usermod "$tmp/calls" && fail "Xbox setup adds nobody to a group" "$(<"$tmp/calls")"
 pass "Xbox setup loads its module and adds nobody to a group"
 
+# DKMS registers the driver but builds nothing without the kernel's headers, which Macs come without.
+cat >"$tmp/bin/pacman" <<SH
+#!/bin/bash
+echo "pacman \$*" >>"$tmp/calls"
+case \$1 in
+  -Qqo) cat "$tmp/kernels" ;;
+  -S) ;;
+  *) exit 1 ;;
+esac
+SH
+while IFS='|' read -r kernels packages; do
+  tr ' ' '\n' <<<"$kernels" >"$tmp/kernels"
+  run_function setup_xbox_controllers >/dev/null
+  [[ $(grep '^pacman -S ' "$tmp/calls") == "pacman -S --noconfirm --needed $packages" ]] ||
+    fail "Xbox setup installs what DKMS builds its driver with" "$kernels: $(<"$tmp/calls")"
+done <<'CASES'
+linux-aurora|xpadneo-dkms linux-aurora-headers clang lld llvm
+linux linux-omarchy|xpadneo-dkms
+CASES
+pass "Xbox setup installs the kernel headers a Mac lacks"
+
 echo "sam wheel" >"$tmp/groups"
 run_function add_caller_to_group nordvpn
 [[ $(<"$tmp/calls") == "usermod -aG nordvpn sam" ]] || fail "an administrator joins the VPN's group" "$(<"$tmp/calls")"
