@@ -830,13 +830,7 @@ Item {
   // The physical mode Hyprland reports for a screen, as hyprctl monitors does.
   // Qt's whole-number devicePixelRatio can't rebuild it at a fractional scale.
   function panelModeFor(screen) {
-    var monitor = screen ? Hyprland.monitorFor(screen) : null
-    return monitor ? ({
-      width: monitor.width,
-      height: monitor.height,
-      transform: monitor.lastIpcObject ? monitor.lastIpcObject.transform : 0,
-      availableModes: monitor.lastIpcObject ? monitor.lastIpcObject.availableModes : []
-    }) : null
+    return BarModel.panelMode(screen ? Hyprland.monitorFor(screen) : null)
   }
 
   // How thick the bar is on a screen. A top bar shorter than a panel's camera

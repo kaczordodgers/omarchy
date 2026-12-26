@@ -64,6 +64,17 @@ assertEqual(bar.notchFloor(air, 'top', 'eDP-1', 1920, 1200, 2, offered(3840, 240
 assertEqual(bar.notchFloor(air, 'top', 'DP-1', 1920, 1248, 2, offered(3840, 2496, airModes), 0), 0, 'a scaled mode on an external monitor has no notch')
 assertEqual(bar.notchFloor(air, 'top', 'eDP-1', 1920, 1248, 2, offered(3840, 2496, airModes, 2), 0), 0, 'a scaled mode turned upside down has no notch at its top')
 
+// Quickshell sets a monitor's size first and Hyprland's whole answer, with the
+// mode list, a step later. The bar waits for both, or it maps without its floor.
+const startingBar = monitor => {
+  const args = [air, 'top', 'eDP-1', 1920, 1248, 1, bar.panelMode(monitor)]
+  return { pending: bar.cutoutPending(...args), floor: bar.notchFloor(...args, 0) }
+}
+const reported = { width: 3840, height: 2496, transform: 0, availableModes: airModes }
+assertDeepEqual(startingBar({ width: 3840, height: 2496, lastIpcObject: {} }), { pending: true, floor: 0 }, 'a bar still waits when the size came before the mode list')
+assertDeepEqual(startingBar({ width: 3840, height: 2496, lastIpcObject: reported }), { pending: false, floor: 42 }, 'and maps at its floor once the mode list is there')
+assertEqual(bar.panelMode(null), null, 'a screen without a monitor has no mode')
+
 assertDeepEqual(bar.notchFit(40, 100, 40, 80, 20), { begin: true, box: true, end: true }, 'an exact fit keeps all sections')
 assertDeepEqual(bar.notchFit(39, 99, 40, 80, 20), { begin: false, box: true, end: false }, 'the clock stays when only its neighbours overflow')
 assertDeepEqual(bar.notchFit(40, 79, 40, 80, 20), { begin: true, box: false, end: false }, 'a crowded right side leaves the left side alone')

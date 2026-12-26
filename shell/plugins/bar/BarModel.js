@@ -614,6 +614,16 @@ function parseCutouts(text) {
   return cutouts
 }
 
+// The mode of a Quickshell HyprlandMonitor, or null until Hyprland has reported
+// it. All of it comes from lastIpcObject: Quickshell sets the monitor's own
+// width and height a step earlier, and a size without its mode list would
+// settle a scaled mode as one without a cutout.
+function panelMode(monitor) {
+  var ipc = monitor ? monitor.lastIpcObject : null
+  if (!ipc || !(ipc.width > 0) || !(ipc.height > 0)) return null
+  return { width: ipc.width, height: ipc.height, transform: ipc.transform, availableModes: ipc.availableModes }
+}
+
 // The described panel this screen is, as { panel, scale } where scale turns
 // the panel's physical pixels into logical ones, or null. `mode` is the
 // output's physical mode as Hyprland reports it ({ width, height, transform,
@@ -776,6 +786,7 @@ if (typeof module !== "undefined") {
     cutoutTop: cutoutTop,
     isDrawnSlot: isDrawnSlot,
     notchFloor: notchFloor,
+    panelMode: panelMode,
     parseCutouts: parseCutouts,
     pickDrawnSlot: pickDrawnSlot,
     pickPanelSlot: pickPanelSlot,
