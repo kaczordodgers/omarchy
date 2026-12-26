@@ -577,6 +577,9 @@ if stripped[:2] == ["connection", "show"]:
         if field == "802-11-wireless-security.key-mgmt":
             print("wpa-psk")
             raise SystemExit(0)
+        if field == "802-11-wireless-security.psk":
+            print(read_s("saved_psk") if "--show-secrets" in args else "")
+            raise SystemExit(0)
         if field == "802-11-wireless.band":
             if uid == "55555555-5555-5555-5555-555555555555":
                 print("bg")
@@ -618,6 +621,9 @@ if stripped[:2] == ["connection", "edit"]:
     # (yes/no) [yes]") when saving after `set connection.autoconnect yes`, so a
     # non-interactive script ending in `save\nquit` fails with exit 1.
     lines = [ln.strip() for ln in data.splitlines() if ln.strip()]
+    for line in lines:
+        if line.startswith("set wifi-sec.psk ") and "save" in lines:
+            write_s("saved_psk", line.removeprefix("set wifi-sec.psk "))
     if "set connection.autoconnect yes" in lines and "save" in lines:
         save_idx = lines.index("save")
         answer = lines[save_idx + 1] if save_idx + 1 < len(lines) else ""
@@ -844,6 +850,18 @@ grep -q "connection modify uuid 66666666-6666-6666-6666-666666666666 wifi-sec.ke
   fail "failed saved-profile security change should roll back key-mgmt" "$(cat "$NET_STATE_DIR/nmcli.log")"
 grep -q "connection.autoconnect yes" "$NET_STATE_DIR/nmcli.log" && fail "failed saved-profile activation must keep autoconnect disabled"
 pass "wifi CLI connect keeps PSK off argv, respects pinned band security, and rolls back failed upgrades"
+
+printf 'old "good" hasło\n' >"$NET_STATE_DIR/saved_psk"
+: >"$NET_STATE_DIR/nmcli.log"
+status=0
+printf 'mistyped-psk\n' | TEST_SAVED_SIXONLY=1 TEST_FAIL_UP=1 wifi_cli connect SixOnly --password-stdin >/dev/null 2>&1 || status=$?
+(( status == 1 )) || fail "a refused passphrase should exit 1" "got $status"
+[[ $(<"$NET_STATE_DIR/saved_psk") == 'old "good" hasło' ]] ||
+  fail "a refused passphrase must not replace the saved one" "$(<"$NET_STATE_DIR/saved_psk")"
+grep -q "hasło" "$NET_STATE_DIR/nmcli.log" && fail "saved PSK leaked into nmcli argv"
+printf 'changed-psk\n' | TEST_SAVED_SIXONLY=1 wifi_cli connect SixOnly --password-stdin >/dev/null
+[[ $(<"$NET_STATE_DIR/saved_psk") == "changed-psk" ]] || fail "an accepted passphrase must be kept"
+pass "wifi CLI connect keeps the saved passphrase when a new one is refused"
 
 : >"$NET_STATE_DIR/nmcli.log"
 printf 'dash-secret\n' | wifi_cli connect --password-stdin -- -dash-net >/dev/null
