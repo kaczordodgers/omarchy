@@ -330,7 +330,13 @@ hostname_config="$HOSTNAME_TMPDIR/.config"
 mkdir -p "$HOSTNAME_TMPDIR/bin" "$hostname_config"/{chromium,google-chrome,microsoft-edge,vivaldi,BraveSoftware/Brave-Browser}
 echo "my-box" >"$HOSTNAME_TMPDIR/hostname"
 printf '#!/bin/bash\ncat "%s"\n' "$HOSTNAME_TMPDIR/hostname" >"$HOSTNAME_TMPDIR/bin/uname"
-printf '#!/bin/bash\necho "$3" >"%s"\n' "$HOSTNAME_TMPDIR/hostname" >"$HOSTNAME_TMPDIR/bin/sudo"
+cat >"$HOSTNAME_TMPDIR/bin/sudo" <<EOF
+#!/bin/bash
+case "\$*" in
+"hostnamectl set-hostname "*) echo "\$3" >"$HOSTNAME_TMPDIR/hostname" ;;
+"systemctl try-restart avahi-daemon.service") cp "$HOSTNAME_TMPDIR/hostname" "$HOSTNAME_TMPDIR/avahi-name" ;;
+esac
+EOF
 chmod +x "$HOSTNAME_TMPDIR/bin/uname" "$HOSTNAME_TMPDIR/bin/sudo"
 ln -s "my-box-4242" "$hostname_config/chromium/SingletonLock"
 ln -s "my-box-77" "$hostname_config/BraveSoftware/Brave-Browser/SingletonLock"
@@ -350,6 +356,9 @@ PATH="$HOSTNAME_TMPDIR/bin:$PATH" HOME="$HOSTNAME_TMPDIR" "$ROOT/bin/omarchy-set
 [[ $(hostname_locks) == $'my-box-2-4242\nmy-box-2-77\nmy-box-2-9\nother-host-4242\nmy-box-4242' ]] ||
   fail "a hostname change re-points only the browser locks naming the old host"
 pass "a hostname change re-points only the browser locks naming the old host"
+[[ $(cat "$HOSTNAME_TMPDIR/avahi-name" 2>/dev/null) == "my-box-2" ]] ||
+  fail "a hostname change restarts Avahi under the new name"
+pass "a hostname change restarts Avahi under the new name"
 
 make_tmpdir FONT_TMPDIR
 mkdir -p "$FONT_TMPDIR/.config/foot" "$FONT_TMPDIR/.config/kitty" \

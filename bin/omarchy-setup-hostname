@@ -30,6 +30,10 @@ old=$(uname -n)
 sudo hostnamectl set-hostname "$name"
 new=$(uname -n)
 
+# Avahi reads the hostname only when it starts, so without this the network
+# keeps finding the old <host>.local until the next reboot.
+sudo systemctl try-restart avahi-daemon.service || true
+
 # A Chromium-based browser refuses to start on a profile whose SingletonLock, a
 # symlink to <host>-<pid>, names another host, so the locks follow the rename.
 config="${XDG_CONFIG_HOME:-$HOME/.config}"
