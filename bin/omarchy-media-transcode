@@ -58,7 +58,7 @@ output_path() {
 
 transcode_picture() {
   local input="$1" format="$2" resolution="$3" output="$4"
-  local resize
+  local resize srgb=/usr/share/ghostscript/iccprofiles/srgb.icc
 
   case "$resolution" in
   high) resize='3160x>' ;;
@@ -70,12 +70,13 @@ transcode_picture() {
     ;;
   esac
 
+  # -strip drops the color profile, so convert wide-gamut photos to sRGB first.
   case "$format" in
   jpg)
-    magick "$input" -resize "$resize" -quality 85 -strip "$output"
+    magick "$input" -resize "$resize" -profile "$srgb" -quality 85 -strip "$output"
     ;;
   png)
-    magick "$input" -resize "$resize" -strip -define png:compression-filter=5 \
+    magick "$input" -resize "$resize" -profile "$srgb" -strip -define png:compression-filter=5 \
       -define png:compression-level=9 \
       -define png:compression-strategy=1 \
       -define png:exclude-chunk=all \
