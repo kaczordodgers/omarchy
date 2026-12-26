@@ -322,6 +322,25 @@ assert(#check({ class = "foot", pid = plain_pid, floating = false, fullscreen = 
 LUA
 pass "native Linux Steam games fullscreen on open without affecting dialogs or other apps"
 
+# A cursor at rest keeps the display controller of some Macs from idling, so it
+# hides there and stays where it is on every other machine.
+for machine in "apple,t8132 3" "apple,t8103 none"; do
+  read -r chip expected <<<"$machine"
+  mkdir -p "$tmpdir/$chip/device-tree"
+  printf '%s\0' "$chip" apple,arm-platform >"$tmpdir/$chip/device-tree/compatible"
+  timeout=$(OMARCHY_PROC_ROOT="$tmpdir/$chip" OMARCHY_PATH="$ROOT" lua - <<'LUA'
+package.path = os.getenv("OMARCHY_PATH") .. "/?.lua;" .. package.path
+local timeout = "none"
+hl = { config = function(c) timeout = c.cursor.inactive_timeout end }
+require("default.hypr.helpers")
+require("default.hypr.idle-cursor")
+print(timeout)
+LUA
+  ) || fail "the resting cursor setting loads on $chip"
+  [[ $timeout == "$expected" ]] || fail "a resting cursor hides only on Macs that need it" "$chip: $timeout"
+done
+pass "a resting cursor hides only on Macs that need it"
+
 # games.lua keeps the touchpad live while typing and hides an idle cursor only
 # while a game window has focus, and puts back the configured values, including
 # a user's own disable_while_typing = false and their own cursor timeout.
