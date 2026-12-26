@@ -2472,6 +2472,7 @@ for once in (False, True):
       state = json.loads(timer_overlay.state_file.read_text())
       assert state["assistant_text"] == "Timer set for 5 minutes.", state
       assert spawn.call_args.args[0][:5] == ["systemd-run", "--user", "--quiet", "--collect", "--on-active=5m"]
+      assert "--timer-property=AccuracySec=1s" in spawn.call_args.args[0]
     opener.return_value.open.side_effect = None
     opener.return_value.open.return_value = FakeSSEResp([])
     for _ in range(2):
