@@ -145,6 +145,21 @@ else
   skip "ImageMagick not installed; skipping portrait photos"
 fi
 
+# The copy has no color profile, so its pixels must be sRGB.
+profiles=/usr/share/ghostscript/iccprofiles
+if command -v magick >/dev/null && [[ -f $profiles/a98.icc ]]; then
+  magick -size 20x20 xc:'rgb(120,190,130)' -profile "$profiles/a98.icc" "$tmp/wide.tif"
+  magick "$tmp/wide.tif" -profile "$profiles/srgb.icc" -strip "$tmp/expected.tif"
+  for format in jpg png; do
+    transcode "$tmp/wide.tif" "$format" low
+    same=$(magick "$tmp/expected.tif" "$tmp/wide-low.$format" -compose difference -composite -format '%[fx:maxima<0.02]' info:)
+    [[ $same == 1 ]] || fail "omarchy-media-transcode keeps the colors of a wide-gamut photo in $format"
+  done
+  pass "omarchy-media-transcode keeps the colors of a wide-gamut photo"
+else
+  skip "ImageMagick or Ghostscript not installed; skipping wide-gamut photos"
+fi
+
 # omarchy-transcode percent-encodes file:// clipboard URIs for paths with spaces and special chars.
 cat >"$tmp/bin/file" <<'SH'
 #!/bin/bash
