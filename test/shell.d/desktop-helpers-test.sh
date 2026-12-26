@@ -128,6 +128,23 @@ HOME="$tmp/home" PATH="$tmp/bin:$PATH" "$ROOT/bin/omarchy-clipboard-paste-text" 
   fail "omarchy-clipboard-paste-text separates leading-dash text from wtype options" "$(<"$tmp/wtype-out")"
 pass "omarchy-clipboard-paste-text passes -- before typed text"
 
+transcode() {
+  HOME="$tmp/home" PATH="$tmp/bin:$ROOT/bin:$PATH" "$ROOT/bin/omarchy-media-transcode" "$@" >/dev/null 2>&1
+}
+
+# Phones store a portrait photo sideways with a flag that says how to turn it.
+if command -v magick >/dev/null; then
+  magick -size 40x20 xc:red -orient RightTop "$tmp/portrait.tif"
+  for format in jpg png; do
+    transcode "$tmp/portrait.tif" "$format" low
+    size=$(magick identify -format '%wx%h' "$tmp/portrait-low.$format")
+    [[ $size == "20x40" ]] || fail "omarchy-media-transcode keeps a portrait photo upright in $format" "$size"
+  done
+  pass "omarchy-media-transcode keeps a portrait photo upright"
+else
+  skip "ImageMagick not installed; skipping portrait photos"
+fi
+
 # omarchy-transcode percent-encodes file:// clipboard URIs for paths with spaces and special chars.
 cat >"$tmp/bin/file" <<'SH'
 #!/bin/bash
