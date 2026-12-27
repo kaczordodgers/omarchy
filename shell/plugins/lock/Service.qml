@@ -619,6 +619,8 @@ Item {
       if (locked) {
         root.pendingSessionLock = false
         sessionLockStabilizeTimer.stop()
+      } else {
+        Quickshell.execDetached(["omarchy-system-lock-layout", "restore"])
       }
 
       if (!locked && root.lockRequested) {

@@ -88,3 +88,56 @@ done
 [[ -f $fallback_lock && ! -L $fallback_lock ]] || fail "1Password lock is created in /tmp/omarchy-\$EUID"
 [[ $(stat -c %a "/tmp/omarchy-$EUID") == "700" ]] || fail "fallback lock directory is mode 700"
 pass "1Password lock uses the private per-UID directory when XDG_RUNTIME_DIR is unset"
+
+# Locking puts every keyboard on its first layout for the password. The unlock
+# has to bring back what each one was on, also when the lock ran twice.
+layout_state="$tmpdir/layouts"
+mkdir "$layout_state"
+cat >"$mock_bin/hyprctl" <<'STUB'
+#!/bin/bash
+[[ -z ${HYPRCTL_FAILS:-} ]] || exit 1
+cd "$LAYOUTS"
+if [[ $* == "-j devices" ]]; then
+  for name in *; do
+    jq -n --arg name "$name" --argjson index "$(<"$name")" '{name: $name, active_layout_index: $index}'
+  done | jq -s '{keyboards: .}'
+elif [[ $* == "switchxkblayout all "* ]]; then
+  for name in *; do echo "$3" >"$name"; done
+elif [[ $1 == "switchxkblayout" && $2 == "--" && -e $3 ]]; then
+  echo "$4" >"$3"
+fi
+STUB
+printf '#!/bin/bash\nexit 1\n' >"$mock_bin/pgrep"
+printf '#!/bin/bash\nshift\nexec "$@"\n' >"$mock_bin/timeout"
+
+layout_runtime="$tmpdir/layout-runtime"
+mkdir -m 700 "$layout_runtime"
+with_layouts() {
+  LAYOUTS="$layout_state" XDG_RUNTIME_DIR="$layout_runtime" PATH="$mock_bin:$ROOT/bin:$PATH" CALL_LOG="$call_log" "$@"
+}
+layouts() {
+  (cd "$layout_state" && for name in *; do printf '%s=%s ' "$name" "$(<"$name")"; done)
+}
+
+echo 1 >"$layout_state/built in"
+echo 2 >"$layout_state/usb"
+echo 0 >"$layout_state/spare"
+with_layouts omarchy-system-lock
+[[ $(layouts) == "built in=0 spare=0 usb=0 " ]] || fail "system lock puts every keyboard on its first layout" "$(layouts)"
+with_layouts omarchy-system-lock
+with_layouts omarchy-system-lock-layout restore
+[[ $(layouts) == "built in=1 spare=0 usb=2 " ]] || fail "unlocking brings back the layout of each keyboard" "$(layouts)"
+pass "unlocking brings back the layout of each keyboard, also after locking twice"
+
+echo 0 >"$layout_state/built in"
+echo 0 >"$layout_state/usb"
+with_layouts omarchy-system-lock
+with_layouts omarchy-system-lock-layout restore
+[[ $(layouts) == "built in=0 spare=0 usb=0 " ]] || fail "a layout from an earlier lock is not brought back" "$(layouts)"
+pass "a layout from an earlier lock is not brought back"
+
+: >"$call_log"
+HYPRCTL_FAILS=1 with_layouts omarchy-system-lock
+rg -q '^omarchy-shell lock lock' "$call_log" && rg -q '^pkill -f ' "$call_log" ||
+  fail "system lock finishes when hyprctl does not answer" "$(<"$call_log")"
+pass "system lock finishes when hyprctl does not answer"

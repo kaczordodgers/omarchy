@@ -48,6 +48,23 @@ withoutScreens.sessionLockStabilizeTimer.running = false
 withoutScreens.requestSessionLock()
 assert(withoutScreens.sessionLock.locked, 'the session locks with no screen connected')
 
+// The keyboards go back to their layouts once the session is unlocked, never
+// while it is locked: the password is typed on the first layout.
+const lockStateBody = serviceQml.match(/onLockStateChanged: \{([\s\S]*?)\n    \}/)[1]
+function layoutCommandsWhen(locked) {
+  const commands = []
+  const noop = () => {}
+  require('vm').runInNewContext(lockStateBody, {
+    locked,
+    root: { lockRequested: false, logEvent: noop },
+    sessionLockStabilizeTimer: { stop: noop },
+    Quickshell: { execDetached: (command) => commands.push(command.join(' ')) }
+  })
+  return commands
+}
+assertDeepEqual(layoutCommandsWhen(false), ['omarchy-system-lock-layout restore'], 'unlocking restores the keyboard layouts')
+assertDeepEqual(layoutCommandsWhen(true), [], 'locking does not restore the keyboard layouts')
+
 // Exercise the real password failure settlement handlers: PAM can emit both
 // onError and onCompleted for a single attempt, which must count once and
 // always scrub pendingPassword.

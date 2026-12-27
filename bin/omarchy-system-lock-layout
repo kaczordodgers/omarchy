@@ -1,0 +1,26 @@
+#!/bin/bash
+
+# omarchy:summary=Put keyboards on their first layout for the lock screen, and back after it
+# omarchy:group=system
+# omarchy:args=<reset|restore>
+# omarchy:hidden=true
+
+saved="${XDG_RUNTIME_DIR:-/run/user/$UID}/omarchy-lock-layout"
+
+# A quick unlock can ask for the layouts back while the lock is still resetting.
+exec {lock_fd}>"$saved.lock" && flock -w 2 "$lock_fd"
+
+if [[ ${1:-} == "reset" ]]; then
+  # Locking again while locked finds every keyboard on its first layout already,
+  # so only a keyboard on another one replaces what was saved.
+  layouts=$(timeout 1s hyprctl -j devices 2>/dev/null |
+    jq -r '.keyboards[] | select(.active_layout_index > 0) | "\(.active_layout_index) \(.name)"' 2>/dev/null)
+  [[ -n $layouts ]] && (umask 077 && echo "$layouts" >"$saved")
+
+  hyprctl switchxkblayout all 0 >/dev/null 2>&1
+elif [[ ${1:-} == "restore" && -f $saved ]]; then
+  while read -r index name; do
+    hyprctl switchxkblayout -- "$name" "$index" >/dev/null 2>&1
+  done <"$saved"
+  rm -f "$saved"
+fi
