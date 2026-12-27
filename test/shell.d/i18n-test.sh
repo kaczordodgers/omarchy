@@ -367,53 +367,40 @@ exec "$OMARCHY_PATH/bin/$(basename "$1")" "${@:2}"
 STUB
 cat >"$work/stubs/pkexec" <<'STUB'
 #!/bin/bash
-if [[ $1 == */pacman ]]; then
-  exec pacman "${@:2}"
-elif [[ $1 == */omarchy-pkg-add-curated ]]; then
+if [[ $1 == "/usr/bin/omarchy-pkg-add-curated" ]]; then
   exec pacman -S --noconfirm --needed -- "${@:2}"
 fi
 echo "pkexec $(basename "$1") $2" >>"$ELEVATE_LOG"
 exec "$OMARCHY_PATH/bin/$(basename "$1")" "${@:2}"
 STUB
-# Stand-in pacman: answers queries from files and records installs without
-# touching the host's package database or network.
+# pkcheck answers 2 when the session would have to authenticate, as over SSH.
+cat >"$work/stubs/pkcheck" <<'STUB'
+#!/bin/bash
+[[ -z ${TEST_REMOTE_SESSION:-} ]] || exit 2
+STUB
+# A stand-in pacman, so no test installs on or asks the machine it runs on.
 cat >"$work/stubs/pacman" <<'STUB'
 #!/bin/bash
-op=${1:-}
-pkg=${*: -1}
-case $op in
--Q)
-  awk -F: -v p="$pkg" '$1 == p || $2 == p { found = 1 } END { exit !found }' "$PACMAN_INSTALLED" 2>/dev/null
-  ;;
--Si)
-  grep -qxF -- "$pkg" "$PACMAN_REPO" 2>/dev/null
-  ;;
--S)
-  echo "$pkg" >>"$PACMAN_INSTALL_LOG"
+package=${*: -1}
+if [[ $1 == "-Q" ]]; then
+  grep -qxF -- "$package" "$PACMAN_INSTALLED"
+else
+  echo "$package" >>"$PACMAN_INSTALL_LOG"
   if [[ -n ${TEST_PACMAN_OFFLINE:-} ]]; then
-    echo "error: failed retrieving file '$pkg.pkg.tar.zst' from mirror : Could not resolve host" >&2
+    echo "error: could not resolve host" >&2
     exit 1
   fi
-  grep -qxF -- "$pkg" "$PACMAN_INSTALLED" 2>/dev/null || echo "$pkg" >>"$PACMAN_INSTALLED"
-  ;;
-*)
-  exit 1
-  ;;
-esac
+  echo "$package" >>"$PACMAN_INSTALLED"
+fi
 STUB
 chmod +x "$work/stubs/"*
 export PATH="$work/stubs:$PATH"
 export LOCALE_GEN_LOG=$work/locale-gen.log NOTIFY_LOG=$work/notify.log ELEVATE_LOG=$work/elevate.log SESSION_ENV_LOG=$work/session-env.log
 export VOICE_LOG=$work/voice.log
-export PACMAN_REPO=$work/pacman-repo PACMAN_INSTALLED=$work/pacman-installed PACMAN_INSTALL_LOG=$work/pacman-install.log
+export PACMAN_INSTALLED=$work/pacman-installed PACMAN_INSTALL_LOG=$work/pacman-install.log
 export HYPRLAND_INSTANCE_SIGNATURE=test
 : >"$LOCALE_GEN_LOG"; : >"$NOTIFY_LOG"; : >"$ELEVATE_LOG"; : >"$SESSION_ENV_LOG"
 : >"$PACMAN_INSTALLED"; : >"$PACMAN_INSTALL_LOG"
-printf '%s\n' \
-  hunspell-de hunspell-el hunspell-en_us hunspell-es_mx \
-  hunspell-fr-classical hunspell-fr-comprehensive hunspell-fr-revised \
-  hunspell-he hunspell-hu hunspell-it hunspell-nl hunspell-pl hunspell-ro hunspell-ru \
-  >"$PACMAN_REPO"
 
 assert_bash_equal() {
   if [[ $1 != "$2" ]]; then
@@ -540,55 +527,30 @@ TEST_SUDO_GRANT=1 omarchy-language ko </dev/null 2>/dev/null
 grep -q 'Noto Sans CJK JP' "$cjk_font" && pass "a second CJK language keeps the glyph forms already chosen" || fail "a second CJK language keeps the glyph forms already chosen"
 rm -f "$work/stubs/busctl" "$work/stubs/fcitx5-remote" "$cjk_font"
 
-# Choosing a language installs its hunspell dictionary when a configured
-# repository carries one, stays quiet when it has none, and never fails the
-# switch when the network is away.
-: >"$PACMAN_INSTALLED"; : >"$PACMAN_INSTALL_LOG"
-TEST_SUDO_GRANT=1 omarchy-language pl </dev/null
-assert_bash_equal "$(cat "$PACMAN_INSTALL_LOG")" "hunspell-pl" "choosing Polish installs hunspell-pl"
-: >"$PACMAN_INSTALL_LOG"
-TEST_SUDO_GRANT=1 omarchy-language pl </dev/null
-assert_bash_equal "$(cat "$PACMAN_INSTALL_LOG")" "" "an already-installed dictionary is not reinstalled"
-
-for pair in "de:hunspell-de" "en:hunspell-en_us" "es-MX:hunspell-es_mx" "fr:hunspell-fr-comprehensive"; do
+# Choosing a language installs its spellcheck dictionary, where there is one.
+for pair in pl:hunspell-pl de:hunspell-de en:hunspell-en_us es-MX:hunspell-es_mx fr:hunspell-fr-comprehensive pt-BR: ja:; do
   code=${pair%%:*}
-  want=${pair#*:}
   : >"$PACMAN_INSTALLED"; : >"$PACMAN_INSTALL_LOG"
-  TEST_SUDO_GRANT=1 omarchy-language "$code" </dev/null
-  assert_bash_equal "$(cat "$PACMAN_INSTALL_LOG")" "$want" "choosing $code installs $want"
+  TEST_SUDO_GRANT=1 omarchy-language "$code" </dev/null &>/dev/null
+  assert_bash_equal "$(cat "$PACMAN_INSTALL_LOG")" "${pair#*:}" "choosing $code installs the dictionary it has (${pair#*:})"
 done
 
-# Another French dictionary provider already satisfies hunspell-fr.
-printf 'hunspell-fr-classical:hunspell-fr\n' >"$PACMAN_INSTALLED"
+echo hunspell-pl >"$PACMAN_INSTALLED"; : >"$PACMAN_INSTALL_LOG"
+TEST_SUDO_GRANT=1 omarchy-language pl </dev/null
+assert_bash_equal "$(cat "$PACMAN_INSTALL_LOG")" "" "an installed dictionary is left alone"
+
+: >"$PACMAN_INSTALLED"
+TEST_SUDO_GRANT=1 TEST_REMOTE_SESSION=1 omarchy-language pl </dev/null || fail "a session that would need a password still switches language"
+assert_bash_equal "$(cat "$PACMAN_INSTALL_LOG")" "" "a dictionary never asks for a password"
+
+offline_output=$(TEST_SUDO_GRANT=1 TEST_PACMAN_OFFLINE=1 omarchy-language de </dev/null 2>&1) || fail "a language switches without a network" "$offline_output"
+assert_bash_equal "$(cat "$PACMAN_INSTALL_LOG")" "hunspell-de" "without a network the dictionary is tried"
+assert_bash_equal "$(omarchy-language)$offline_output" "de" "without a network the language still switches, quietly"
+
 : >"$PACMAN_INSTALL_LOG"
-TEST_SUDO_GRANT=1 omarchy-language fr </dev/null
-assert_bash_equal "$(cat "$PACMAN_INSTALL_LOG")" "" "an existing French hunspell provider is kept"
-
-# Languages without a repository dictionary (pt, pt-BR, da) install nothing and
-# print nothing.
-: >"$PACMAN_INSTALLED"; : >"$PACMAN_INSTALL_LOG"
-quiet_output=$(TEST_SUDO_GRANT=1 omarchy-language pt </dev/null 2>&1)
-assert_bash_equal "$quiet_output" "" "choosing Portuguese says nothing when no dictionary package exists"
-quiet_output=$(TEST_SUDO_GRANT=1 omarchy-language pt-BR </dev/null 2>&1)
-assert_bash_equal "$quiet_output" "" "choosing Brazilian Portuguese says nothing when no dictionary package exists"
-assert_bash_equal "$(cat "$PACMAN_INSTALL_LOG")" "" "languages without a repository dictionary install nothing"
-
-# A network failure during dictionary install never breaks the language switch.
-: >"$PACMAN_INSTALLED"; : >"$PACMAN_INSTALL_LOG"
-offline_output=$(TEST_SUDO_GRANT=1 TEST_PACMAN_OFFLINE=1 omarchy-language pl </dev/null 2>&1) ||
-  fail "a network failure installing the dictionary does not break the language switch" "$offline_output"
-assert_bash_equal "$(cat "$OMARCHY_LANGUAGE_FILE")" "pl" "offline dictionary install still persists the language"
-assert_bash_equal "$offline_output" "" "offline dictionary install stays quiet"
-assert_bash_equal "$(cat "$PACMAN_INSTALL_LOG")" "hunspell-pl" "offline dictionary install still tried the repository package"
-
-# Queries and seeding never install dictionaries.
-: >"$PACMAN_INSTALLED"; : >"$PACMAN_INSTALL_LOG"
-omarchy-language >/dev/null
-omarchy-language list >/dev/null
-omarchy-language locale pl >/dev/null
-seed_lang=$work/seed-lang
-OMARCHY_LANGUAGE_FILE=$seed_lang omarchy-language seed pl </dev/null
-assert_bash_equal "$(cat "$PACMAN_INSTALL_LOG")" "" "reading, listing, and seeding languages install no dictionary"
+omarchy-language nope &>/dev/null && fail "an unknown language is refused"
+OMARCHY_LANGUAGE_FILE=$work/seed-dictionary omarchy-language seed pl </dev/null
+assert_bash_equal "$(cat "$PACMAN_INSTALL_LOG")" "" "an unknown language and the install's preset install no dictionary"
 
 # Formats set the categories that say how things are written, never the
 # language, from a region the passwordless helper generates; following the

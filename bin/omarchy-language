@@ -86,34 +86,18 @@ seed_typing() {
   /usr/bin/python3 "$OMARCHY_PATH/default/input-methods/typing_setup.py" seed-language "$method" || true
 }
 
-# Install a matching hunspell dictionary when a configured repository carries
-# it, so LibreOffice, Firefox, and Zen can spell-check in the chosen language.
+# The spellcheck dictionary for the language, for the apps that read
+# /usr/share/hunspell. An extra, so it never asks for a password and never fails
+# the switch: only the machine's own session installs it, as polkit tells it.
 install_dictionary() {
-  local locale=${1%.*}
-  local locale_lower=${locale,,}
-  local lang=${locale_lower%%_*}
-  local candidates=("hunspell-$locale_lower" "hunspell-$lang")
-  if [[ $lang == "fr" ]]; then
-    candidates+=("hunspell-fr-comprehensive")
+  local locale=${1%.*} package
+  locale=${locale,,}
+  package=$(grep -m1 -xE "hunspell-($locale|${locale%%_*}(-[a-z]+)?)" "$OMARCHY_PATH/default/omarchy/curated.packages") || return 0
+  omarchy-pkg-present "$package" && return 0
+
+  if pkcheck --action-id org.omarchy.pkg-add-curated --process $$ &>/dev/null; then
+    pkexec /usr/bin/omarchy-pkg-add-curated "$package" </dev/null &>/dev/null || true
   fi
-
-  local pkg
-  for pkg in "${candidates[@]}"; do
-    if omarchy-pkg-present "$pkg"; then
-      return 0
-    fi
-  done
-
-  for pkg in "${candidates[@]}"; do
-    if pacman -Si -- "$pkg" >/dev/null 2>&1; then
-      if (( EUID == 0 )); then
-        omarchy-pkg-add "$pkg" </dev/null >/dev/null 2>&1 || true
-      else
-        omarchy-pkg-add-curated "$pkg" </dev/null >/dev/null 2>&1 || true
-      fi
-      return 0
-    fi
-  done
 }
 
 set_language() {
