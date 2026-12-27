@@ -179,9 +179,6 @@ Item {
   // Senders of cards that left the screen unread, by history key: kept open
   // so a click on the replayed card still reaches them.
   property var parked: ({})
-  // One signal watcher per key so replaying or waking a parked notification
-  // rebinds its reservation instead of stacking listeners.
-  property var watchers: ({})
   property int refsRevision: 0
   property int keySeed: 0
 
@@ -676,10 +673,10 @@ Item {
   }
 
   // ------------------------------------------------------------- arrival
+  // parkedKey is set when an update wakes a parked notification.
   function handleNotification(notification, parkedKey) {
     // Replacements reuse the same slot, including before its first insertion.
     var known = keyForOriginal(notification.id)
-                || (parkedKey && !liveKeys[parkedKey] ? parkedKey : "")
     if (Store.isOrphanedProgress(notification.hints, known)) {
       notification.tracked = false
       return
@@ -687,13 +684,12 @@ Item {
     var row = Store.snapshot(notification, known, NotificationUrgency)
     // So does an identical copy under a new id: it takes over the card it
     // repeats, and the copy it supersedes is closed at its sender.
-    var key = known || keyForDuplicate(row, notification) || nextKey()
+    var key = known || keyForDuplicate(row, notification) || parkedKey || nextKey()
     row.key = key
     // An unnamed sender's toast is grouped by its own key, known only now.
     row.groupKey = Markup.regroup(row)
 
     if (!reserveLive(key)) {
-      if (watchers[key] && watchers[key].notification === notification) delete watchers[key]
       notification.tracked = false
       return
     }
@@ -706,7 +702,8 @@ Item {
     var previous = refs[key]
     refs[key] = notification
     refsRevision += 1
-    if (previous !== notification) watchNotification(notification, key)
+    // A parked notification is still watched under its own key.
+    if (previous !== notification && key !== parkedKey) watchNotification(notification, key)
     if (previous && previous !== notification) {
       try { previous.tracked = false } catch (e) {}
     }
@@ -739,14 +736,13 @@ Item {
         // cannot overwrite this newer update in history.
         storeDrop(key)
       }
+      release(key, "expired")
       // A replacement for a card already on screen leaves that card as it was;
       // one still waiting to be shown is gone, and so is its saved row.
       if (rowIndexFor(key) < 0) {
-        release(key, "expired")
         releaseLive(key)
         storeDrop(key)
       } else {
-        release(key)
         liveKeys[key].row = null
       }
       return
@@ -769,56 +765,42 @@ Item {
   }
 
   function watchNotification(notification, key) {
-    var reservation = liveKeys[key]
-    var existing = watchers[key]
-    if (existing && existing.notification === notification) {
-      existing.reservation = reservation
-      return
-    }
-    var state = { notification: notification, key: key, reservation: reservation, queued: false }
-    watchers[key] = state
     notification.closed.connect(function() {
-      var k = state.key
-      if (service.watchers[k] === state) delete service.watchers[k]
-      if (service.parked[k] === notification) delete service.parked[k]
-      if (service.refs[k] !== notification) return
-      delete service.refs[k]
+      if (service.parked[key] === notification) delete service.parked[key]
+      if (service.refs[key] !== notification) return
+      delete service.refs[key]
       service.refsRevision += 1
       // Visible snapshots outlive their sender; pending rows must not appear
-      // after the sender withdraws them, except a replayed card from history.
+      // after the sender withdraws them.
       // One that stays for an answer goes with it: nobody hears its buttons now.
-      var pending = service.liveKeys[k]
-      if (service.rowIndexFor(k) < 0) {
-        if (!(pending && pending.row && pending.row.restored)) service.finishClose(k, "closed")
-      } else if (notification.hints && notification.hints.resident === true) {
-        service.closeToast(k, "closed")
-      }
+      if (service.rowIndexFor(key) < 0) service.finishClose(key, "closed")
+      else if (notification.hints && notification.hints.resident === true) service.closeToast(key, "closed")
     })
     // NotificationServer emits onNotification only for new objects. A
     // replaces_id update mutates this QObject and emits its property signals,
     // so snapshot once after the whole update rather than once per field.
+    var queued = false
     var refresh = function() {
-      if (!state.queued) return
-      state.queued = false
-      var k = state.key, res = state.reservation
-      if (res && res.refresh === refresh) res.refresh = null
+      if (!queued) return
+      queued = false
+      var reservation = service.liveKeys[key]
+      if (reservation && reservation.refresh === refresh) reservation.refresh = null
       // An update to a parked notification is news: it arrives as a new card,
-      // reusing its key so muted updates deduplicate in history.
-      if (service.parked[k] === notification) {
-        delete service.parked[k]
-        service.handleNotification(notification, k)
+      // or in place if its card still stands. Its history row is replaced.
+      if (service.parked[key] === notification) {
+        delete service.parked[key]
+        service.handleNotification(notification, key)
         return
       }
-      if (service.liveKeys[k] !== res || service.refs[k] !== notification) return
+      if (service.refs[key] !== notification) return
       service.handleNotification(notification)
     }
     var schedule = function() {
-      if (state.queued) return
-      var k = state.key, res = state.reservation
-      if (service.parked[k] !== notification
-          && (service.liveKeys[k] !== res || service.refs[k] !== notification)) return
-      state.queued = true
-      if (res && service.liveKeys[k] === res) res.refresh = refresh
+      if (queued) return
+      if (service.parked[key] !== notification && service.refs[key] !== notification) return
+      queued = true
+      var reservation = service.liveKeys[key]
+      if (reservation) reservation.refresh = refresh
       Qt.callLater(refresh)
     }
     var signals = [notification.summaryChanged, notification.bodyChanged,
@@ -836,7 +818,7 @@ Item {
     if (!reserveLive(key)) return
     var pending = liveKeys[key]
     pending.row = row
-    pending.originalId = row.originalId || pending.originalId || 0
+    pending.originalId = row.originalId || 0
     if (pending.held) {
       pending.held = false
       held = held.filter(function(heldKey) { return heldKey !== key })
@@ -896,7 +878,6 @@ Item {
       parked[key] = ref
       return
     }
-    if (watchers[key] && watchers[key].notification === ref) delete watchers[key]
     try {
       if (reason === "expired") ref.expire()
       else if (reason) ref.dismiss()
@@ -907,12 +888,10 @@ Item {
   // Worth keeping open: a sender that answers a click, whose card history can
   // replay. A resident or progress card updates itself instead.
   function parkable(key, ref) {
-    var row = Store.liveEntry(liveEntries, key)
-              || Store.liveEntry(historyEntries.slice(0, replayCount), key)
+    var row = Store.liveEntry(liveEntries, key) || Store.liveEntry(historyEntries, key)
     return !!row && !Delivery.isEphemeral(row)
       && (ref.actions || []).some(function(a) { return String(a.identifier) === "default" })
-      && !(ref.hints && (ref.hints.transient === true || ref.hints.transient === 1
-                         || ref.hints.resident === true || Store.progressOf(ref.hints) >= 0))
+      && !(ref.hints && (ref.hints.resident === true || Store.progressOf(ref.hints) >= 0))
   }
 
   // Only what a replay can show stays open; the rest expires at its sender.
@@ -922,7 +901,6 @@ Item {
       if (Store.liveEntry(recent, key)) continue
       var ref = parked[key]
       delete parked[key]
-      if (watchers[key] && watchers[key].notification === ref) delete watchers[key]
       try { ref.expire() } catch (e) {}
     }
   }
@@ -933,9 +911,7 @@ Item {
     if (!ref) return
     delete parked[key]
     refs[key] = ref
-    liveKeys[key].originalId = ref.id || 0
     refsRevision += 1
-    watchNotification(ref, key)
   }
 
   // ------------------------------------------------------------- departure
@@ -1512,7 +1488,6 @@ Item {
     var kept = Store.retain(historyEntries, Date.now() / 1000)
     if (kept.length !== historyEntries.length) {
       historyEntries = kept
-      pruneParked()
       saveSoon("history")
     }
     return kept

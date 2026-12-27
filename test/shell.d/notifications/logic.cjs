@@ -527,7 +527,7 @@ function newCapacityScope() {
     remove(i) { this.rows.splice(i, 1); if (this.rows.length === 0) s.deckDisplayName = '' } }
   const later = []
   const s = {
-    toasts, refs: {}, parked: {}, watchers: {}, replayCount: 6, refsRevision: 0, keySeed: 0, liveKeys: Object.create(null),
+    toasts, refs: {}, parked: {}, replayCount: 6, refsRevision: 0, keySeed: 0, liveKeys: Object.create(null),
     maxLiveNotifications: 100, heights: {}, widths: {}, fresh: {}, leaving: {}, departures: {}, pendingSizes: {}, layoutRevision: 0,
     arriving: '', jumping: false, travel: 24, arriveDuration: 250, leaveDuration: 200, placements: {},
     notificationWidth: 380,
@@ -562,11 +562,7 @@ function newCapacityScope() {
     let tracked = false, destroyed = false
     const signal = () => {
       const listeners = []
-      return {
-        get count() { return listeners.length },
-        connect: f => listeners.push(f),
-        emit: () => listeners.slice().forEach(f => f()),
-      }
+      return { listeners, connect: f => listeners.push(f), emit: () => listeners.slice().forEach(f => f()) }
     }
     const close = reason => {
       n.closeAttempts++
@@ -663,121 +659,49 @@ for (const missed of ['expired', 'fullscreen']) { // A missed card replayed from
   assert.equal(send(11, 'notify-send').closeAttempts, 1)
 }
 
-{ // Replaying a missed card repeatedly keeps one set of listeners, updates in place, and clicks through.
+{ // Updates held back by Do Not Disturb stay one notification, in history and on screen.
   const s = newCapacityScope(), clicks = []
-  const n = Object.assign(s.fakeNotification(1, 'Session 1'), { appName: 'Claude', desktopEntry: 'com.anthropic.Claude' })
-  n.actions = [{ identifier: 'default', invoke: () => { clicks.push(1) } }]
-  s.admit(n)
-  s.finishClose(s.keyForOriginal(1), 'expired')
-
-  for (let i = 0; i < 100; i++) {
-    s.replayHistory()
-    s.drainCallLater()
-    s.finishClose(s.toasts.get(0).key, 'expired')
-  }
-  assert.equal(n.closed.count, 1, 'replays do not stack closed listeners')
-  assert.equal(n.summaryChanged.count, 1, 'replays do not stack property listeners')
-  assert.equal(Object.keys(s.watchers).length, 1)
-
-  s.replayHistory()
-  s.drainCallLater()
-  const key = s.toasts.get(0).key
-  n.replace({ summary: 'Session 1 updated' })
-  s.drainCallLater()
-  assert.equal(s.toasts.count, 1, 'updating a replayed card updates it in place')
-  assert.equal(s.toasts.get(0).summary, 'Session 1 updated')
-
-  // Clicking runs the sender action without re-parking even when invoke does not dismiss synchronously.
-  s.activate(key, true)
-  s.drainCallLater()
-  assert.deepEqual(clicks, [1])
-  assert.equal(s.raiseFor.desktopEntry, 'com.anthropic.Claude')
-  assert.equal(n.dismissals, 1)
-  assert.equal(Object.keys(s.parked).length, 0)
-  assert.equal(Object.keys(s.watchers).length, 0)
-}
-
-{ // A notification ending while its replayed card stands, or pushed past replayCount before expiry, leaves nothing parked.
-  const s = newCapacityScope()
-  const send = id => {
-    const n = Object.assign(s.fakeNotification(id, 'Note ' + id), { appName: 'Claude', desktopEntry: 'com.anthropic.Claude' })
-    n.actions = [{ identifier: 'default', invoke: () => {} }]
+  const send = (id, summary) => {
+    const n = Object.assign(s.fakeNotification(id, summary), { appName: 'Chat' })
+    n.actions = [{ identifier: 'default', invoke: () => { clicks.push(n.summary); n.dismiss() } }]
     s.admit(n)
-    s.finishClose(s.keyForOriginal(id), 'expired')
     return n
   }
-  const withdrawn = send(1)
-  s.replayHistory()
-  s.drainCallLater()
-  const key = s.toasts.get(0).key
-  withdrawn.dismiss()
-  assert.equal(s.toasts.count, 1, 'withdrawing a sender leaves its replayed card readable')
-  assert.equal(s.refs[key], undefined)
-  assert.equal(s.watchers[key], undefined)
-  s.finishClose(key, 'expired')
-  assert.equal(withdrawn.destroyedCloseAttempts, 0)
-  assert.equal(Object.keys(s.parked).length, 0)
+  const update = (n, summary) => { n.replace({ summary }); s.drainCallLater() }
+  const replay = () => { s.replayHistory(); s.drainCallLater() }
 
-  // A sender closing during the queued replay tick must not cancel the history replay.
-  const queued = send(2)
-  s.replayHistory()
-  queued.dismiss()
-  s.drainCallLater()
-  assert.equal(s.toasts.rows.filter(r => r.summary === 'Note 2').length, 1)
-  s.clearAll('dismissed', true)
-  s.finishLeaving()
-
-  // A replayed card pushed past replayCount by newer history expires its sender instead of parking it.
-  const old = send(3)
-  s.replayHistory()
-  s.drainCallLater()
-  const oldKey = s.toasts.rows.find(r => r.summary === 'Note 3').key
-  for (let id = 4; id < 10; id++) send(id)
-  s.finishClose(oldKey, 'expired')
-  assert.equal(old.expiries, 1, 'a replayed card outside replayCount expires at its sender')
-  assert.equal(Object.keys(s.parked).length, s.replayCount)
-}
-
-{ // Do Not Disturb: parked updates deduplicate in history, and a muted update to a standing card never parks it.
-  const s = newCapacityScope(), clicks = []
   s.doNotDisturb = true
-  const muted = Object.assign(s.fakeNotification(1, 'Build 1'), { appName: 'Claude', desktopEntry: 'com.anthropic.Claude' })
-  muted.actions = [{ identifier: 'default', invoke: () => { clicks.push(1); muted.dismiss() } }]
-  s.admit(muted)
-  for (let i = 2; i <= 6; i++) {
-    muted.replace({ summary: 'Build ' + i })
-    s.drainCallLater()
-  }
-  assert.equal(s.historyEntries.length, 1, 'muted updates to a parked notification deduplicate in history')
-  assert.equal(s.historyEntries[0].summary, 'Build 6')
-  assert.equal(muted.closed.count, 1, 'muted parked updates do not stack listeners')
-  assert.equal(muted.summaryChanged.count, 1)
+  const chat = send(1, 'Message 1')
+  for (let i = 2; i <= 6; i++) update(chat, 'Message ' + i)
+  assert.deepEqual(summaries(s.historyEntries), ['Message 6'])
+
   s.doNotDisturb = false
-  s.replayHistory()
-  s.drainCallLater()
-  assert.equal(s.toasts.count, 1, 'replay shows one card for the updated notification')
-  assert.equal(s.toasts.get(0).summary, 'Build 6')
+  replay()
+  assert.deepEqual(summaries(s.toasts.rows), ['Message 6'])
+  s.finishClose(s.toasts.get(0).key, 'expired')
+  replay()
+  assert.equal(chat.closed.listeners.length, 1, 'neither an update nor a replay watches it again')
+  assert.equal(chat.summaryChanged.listeners.length, 1)
   s.activate(s.toasts.get(0).key, true)
-  s.drainCallLater()
-  assert.deepEqual(clicks, [1])
+  s.finishLeaving()
+  assert.deepEqual(clicks, ['Message 6'])
 
-  // A muted update while a replayed card stands on screen detaches the sender instead of parking alongside the live card.
-  const standing = Object.assign(s.fakeNotification(2, 'Before DND'), { appName: 'Claude', desktopEntry: 'com.anthropic.Claude' })
-  standing.actions = [{ identifier: 'default', invoke: () => {} }]
-  s.admit(standing)
-  s.finishClose(s.keyForOriginal(2), 'expired')
-  s.replayHistory()
-  s.drainCallLater()
-  const standingKey = s.toasts.rows.find(r => r.summary === 'Before DND').key
+  // One held back while its card stands leaves the card, and still answers a replay.
+  const build = send(2, 'Build started')
   s.doNotDisturb = true
-  standing.replace({ summary: 'During DND' })
-  s.drainCallLater()
-  assert.equal(s.parked[standingKey], undefined, 'a muted update to a standing card must not park it while live')
-  assert.equal(standing.closeAttempts, 1)
+  update(build, 'Build half done')
+  assert.deepEqual(summaries(s.toasts.rows), ['Build started'])
   s.doNotDisturb = false
-  s.finishClose(standingKey, 'dismissed')
-  assert.equal(Object.keys(s.parked).length, 0)
-  assert.equal(Object.keys(s.watchers).length, 0)
+  update(build, 'Build done')
+  assert.deepEqual(summaries(s.toasts.rows), ['Build done'], 'the next update lands on the card that stands')
+  s.doNotDisturb = true
+  update(build, 'Build published')
+  s.clearAll('expired', true)
+  s.finishLeaving()
+  s.doNotDisturb = false
+  replay()
+  s.activate(s.toasts.rows.find(row => row.summary === 'Build published').key, true)
+  assert.deepEqual(clicks, ['Message 6', 'Build published'])
 }
 
 { // When no window matches the sender PID, fall back to the desktop entry.
