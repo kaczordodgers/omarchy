@@ -684,7 +684,7 @@ Item {
     var row = Store.snapshot(notification, known, NotificationUrgency)
     // So does an identical copy under a new id: it takes over the card it
     // repeats, and the copy it supersedes is closed at its sender.
-    var key = known || keyForDuplicate(row, notification) || parkedKey || nextKey()
+    var key = known || parkedKey || keyForDuplicate(row, notification) || nextKey()
     row.key = key
     // An unnamed sender's toast is grouped by its own key, known only now.
     row.groupKey = Markup.regroup(row)

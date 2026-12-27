@@ -702,6 +702,22 @@ for (const missed of ['expired', 'fullscreen']) { // A missed card replayed from
   replay()
   s.activate(s.toasts.rows.find(row => row.summary === 'Build published').key, true)
   assert.deepEqual(clicks, ['Message 6', 'Build published'])
+  s.clearAll('dismissed', true)
+  s.finishLeaving()
+
+  // A parked update reuses its own key even when another live card has the same text.
+  const first = send(3, 'Job 1')
+  s.doNotDisturb = true
+  update(first, 'Job 1 running')
+  s.doNotDisturb = false
+  const second = Object.assign(s.fakeNotification(4, 'Done'), { appName: 'Chat', body: 'ok' })
+  second.actions = [{ identifier: 'default', invoke: () => { clicks.push('second'); second.dismiss() } }]
+  s.admit(second)
+  first.replace({ summary: 'Done', body: 'ok' })
+  s.drainCallLater()
+  assert.deepEqual(summaries(s.toasts.rows), ['Done', 'Done'])
+  assert.equal(second.closeAttempts, 0, 'the other live notification is not superseded')
+  assert.equal(first.summaryChanged.listeners.length, 1, 'still watched once under its own key')
 }
 
 { // When no window matches the sender PID, fall back to the desktop entry.
