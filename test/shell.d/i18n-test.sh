@@ -367,15 +367,53 @@ exec "$OMARCHY_PATH/bin/$(basename "$1")" "${@:2}"
 STUB
 cat >"$work/stubs/pkexec" <<'STUB'
 #!/bin/bash
+if [[ $1 == */pacman ]]; then
+  exec pacman "${@:2}"
+elif [[ $1 == */omarchy-pkg-add-curated ]]; then
+  exec pacman -S --noconfirm --needed -- "${@:2}"
+fi
 echo "pkexec $(basename "$1") $2" >>"$ELEVATE_LOG"
 exec "$OMARCHY_PATH/bin/$(basename "$1")" "${@:2}"
+STUB
+# Stand-in pacman: answers queries from files and records installs without
+# touching the host's package database or network.
+cat >"$work/stubs/pacman" <<'STUB'
+#!/bin/bash
+op=${1:-}
+pkg=${*: -1}
+case $op in
+-Q)
+  awk -F: -v p="$pkg" '$1 == p || $2 == p { found = 1 } END { exit !found }' "$PACMAN_INSTALLED" 2>/dev/null
+  ;;
+-Si)
+  grep -qxF -- "$pkg" "$PACMAN_REPO" 2>/dev/null
+  ;;
+-S)
+  echo "$pkg" >>"$PACMAN_INSTALL_LOG"
+  if [[ -n ${TEST_PACMAN_OFFLINE:-} ]]; then
+    echo "error: failed retrieving file '$pkg.pkg.tar.zst' from mirror : Could not resolve host" >&2
+    exit 1
+  fi
+  grep -qxF -- "$pkg" "$PACMAN_INSTALLED" 2>/dev/null || echo "$pkg" >>"$PACMAN_INSTALLED"
+  ;;
+*)
+  exit 1
+  ;;
+esac
 STUB
 chmod +x "$work/stubs/"*
 export PATH="$work/stubs:$PATH"
 export LOCALE_GEN_LOG=$work/locale-gen.log NOTIFY_LOG=$work/notify.log ELEVATE_LOG=$work/elevate.log SESSION_ENV_LOG=$work/session-env.log
 export VOICE_LOG=$work/voice.log
+export PACMAN_REPO=$work/pacman-repo PACMAN_INSTALLED=$work/pacman-installed PACMAN_INSTALL_LOG=$work/pacman-install.log
 export HYPRLAND_INSTANCE_SIGNATURE=test
 : >"$LOCALE_GEN_LOG"; : >"$NOTIFY_LOG"; : >"$ELEVATE_LOG"; : >"$SESSION_ENV_LOG"
+: >"$PACMAN_INSTALLED"; : >"$PACMAN_INSTALL_LOG"
+printf '%s\n' \
+  hunspell-de hunspell-el hunspell-en_us hunspell-es_mx \
+  hunspell-fr-classical hunspell-fr-comprehensive hunspell-fr-revised \
+  hunspell-he hunspell-hu hunspell-it hunspell-nl hunspell-pl hunspell-ro hunspell-ru \
+  >"$PACMAN_REPO"
 
 assert_bash_equal() {
   if [[ $1 != "$2" ]]; then
@@ -501,6 +539,56 @@ grep -q 'Noto Sans CJK JP' "$cjk_font" && pass "Japanese seeds Japanese glyph fo
 TEST_SUDO_GRANT=1 omarchy-language ko </dev/null 2>/dev/null
 grep -q 'Noto Sans CJK JP' "$cjk_font" && pass "a second CJK language keeps the glyph forms already chosen" || fail "a second CJK language keeps the glyph forms already chosen"
 rm -f "$work/stubs/busctl" "$work/stubs/fcitx5-remote" "$cjk_font"
+
+# Choosing a language installs its hunspell dictionary when a configured
+# repository carries one, stays quiet when it has none, and never fails the
+# switch when the network is away.
+: >"$PACMAN_INSTALLED"; : >"$PACMAN_INSTALL_LOG"
+TEST_SUDO_GRANT=1 omarchy-language pl </dev/null
+assert_bash_equal "$(cat "$PACMAN_INSTALL_LOG")" "hunspell-pl" "choosing Polish installs hunspell-pl"
+: >"$PACMAN_INSTALL_LOG"
+TEST_SUDO_GRANT=1 omarchy-language pl </dev/null
+assert_bash_equal "$(cat "$PACMAN_INSTALL_LOG")" "" "an already-installed dictionary is not reinstalled"
+
+for pair in "de:hunspell-de" "en:hunspell-en_us" "es-MX:hunspell-es_mx" "fr:hunspell-fr-comprehensive"; do
+  code=${pair%%:*}
+  want=${pair#*:}
+  : >"$PACMAN_INSTALLED"; : >"$PACMAN_INSTALL_LOG"
+  TEST_SUDO_GRANT=1 omarchy-language "$code" </dev/null
+  assert_bash_equal "$(cat "$PACMAN_INSTALL_LOG")" "$want" "choosing $code installs $want"
+done
+
+# Another French dictionary provider already satisfies hunspell-fr.
+printf 'hunspell-fr-classical:hunspell-fr\n' >"$PACMAN_INSTALLED"
+: >"$PACMAN_INSTALL_LOG"
+TEST_SUDO_GRANT=1 omarchy-language fr </dev/null
+assert_bash_equal "$(cat "$PACMAN_INSTALL_LOG")" "" "an existing French hunspell provider is kept"
+
+# Languages without a repository dictionary (pt, pt-BR, da) install nothing and
+# print nothing.
+: >"$PACMAN_INSTALLED"; : >"$PACMAN_INSTALL_LOG"
+quiet_output=$(TEST_SUDO_GRANT=1 omarchy-language pt </dev/null 2>&1)
+assert_bash_equal "$quiet_output" "" "choosing Portuguese says nothing when no dictionary package exists"
+quiet_output=$(TEST_SUDO_GRANT=1 omarchy-language pt-BR </dev/null 2>&1)
+assert_bash_equal "$quiet_output" "" "choosing Brazilian Portuguese says nothing when no dictionary package exists"
+assert_bash_equal "$(cat "$PACMAN_INSTALL_LOG")" "" "languages without a repository dictionary install nothing"
+
+# A network failure during dictionary install never breaks the language switch.
+: >"$PACMAN_INSTALLED"; : >"$PACMAN_INSTALL_LOG"
+offline_output=$(TEST_SUDO_GRANT=1 TEST_PACMAN_OFFLINE=1 omarchy-language pl </dev/null 2>&1) ||
+  fail "a network failure installing the dictionary does not break the language switch" "$offline_output"
+assert_bash_equal "$(cat "$OMARCHY_LANGUAGE_FILE")" "pl" "offline dictionary install still persists the language"
+assert_bash_equal "$offline_output" "" "offline dictionary install stays quiet"
+assert_bash_equal "$(cat "$PACMAN_INSTALL_LOG")" "hunspell-pl" "offline dictionary install still tried the repository package"
+
+# Queries and seeding never install dictionaries.
+: >"$PACMAN_INSTALLED"; : >"$PACMAN_INSTALL_LOG"
+omarchy-language >/dev/null
+omarchy-language list >/dev/null
+omarchy-language locale pl >/dev/null
+seed_lang=$work/seed-lang
+OMARCHY_LANGUAGE_FILE=$seed_lang omarchy-language seed pl </dev/null
+assert_bash_equal "$(cat "$PACMAN_INSTALL_LOG")" "" "reading, listing, and seeding languages install no dictionary"
 
 # Formats set the categories that say how things are written, never the
 # language, from a region the passwordless helper generates; following the

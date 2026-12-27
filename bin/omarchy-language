@@ -86,6 +86,36 @@ seed_typing() {
   /usr/bin/python3 "$OMARCHY_PATH/default/input-methods/typing_setup.py" seed-language "$method" || true
 }
 
+# Install a matching hunspell dictionary when a configured repository carries
+# it, so LibreOffice, Firefox, and Zen can spell-check in the chosen language.
+install_dictionary() {
+  local locale=${1%.*}
+  local locale_lower=${locale,,}
+  local lang=${locale_lower%%_*}
+  local candidates=("hunspell-$locale_lower" "hunspell-$lang")
+  if [[ $lang == "fr" ]]; then
+    candidates+=("hunspell-fr-comprehensive")
+  fi
+
+  local pkg
+  for pkg in "${candidates[@]}"; do
+    if omarchy-pkg-present "$pkg"; then
+      return 0
+    fi
+  done
+
+  for pkg in "${candidates[@]}"; do
+    if pacman -Si -- "$pkg" >/dev/null 2>&1; then
+      if (( EUID == 0 )); then
+        omarchy-pkg-add "$pkg" </dev/null >/dev/null 2>&1 || true
+      else
+        omarchy-pkg-add-curated "$pkg" </dev/null >/dev/null 2>&1 || true
+      fi
+      return 0
+    fi
+  done
+}
+
 set_language() {
   local code=$1
   if ! known_language "$code"; then
@@ -113,6 +143,7 @@ set_language() {
   if [[ $previous != "$code" ]] && ! omarchy-voice language --desktop-change "$previous"; then
     omarchy-notification-send "$(omarchy-i18n voice.modelMissing)" "$(omarchy-i18n voice.cleanupDeferred)"
   fi
+  install_dictionary "$locale"
 }
 
 case "${1:-}" in

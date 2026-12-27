@@ -182,6 +182,20 @@ libretro-vice-xvic-git
 libretro-database-git
 retroarch-joypad-autoconfig-git
 
+# Spellcheck dictionaries installed when choosing a language
+hunspell-de
+hunspell-el
+hunspell-en_us
+hunspell-es_mx
+hunspell-fr-comprehensive
+hunspell-he
+hunspell-hu
+hunspell-it
+hunspell-nl
+hunspell-pl
+hunspell-ro
+hunspell-ru
+
 # Preinstalls
 cliamp
 libreoffice-fresh
