@@ -18,9 +18,13 @@ SELECTION=$(slurp 2>/dev/null)
 
 [[ -z $SELECTION ]] && exit 0
 
-TEXT=$(grim -g "$SELECTION" - | tesseract stdin stdout --oem 1 --psm 6 -l "${OMARCHY_OCR_LANGS:-eng}" --dpi 300 -c preserve_interword_spaces=1 2>/dev/null) || exit 1
+# Unfreeze as soon as grim has the picture: reading the text can take seconds.
+TEXT=$({ grim -g "$SELECTION" -; cleanup_freeze; } | tesseract stdin stdout --oem 1 --psm 6 -l "${OMARCHY_OCR_LANGS:-eng}" --dpi 300 -c preserve_interword_spaces=1 2>/dev/null) || exit 1
 
-[[ -z $TEXT ]] && exit 1
+if [[ -z $TEXT ]]; then
+  omarchy-notification-send -g 󰴑 -u critical "$(omarchy-i18n capture.textNone)"
+  exit 1
+fi
 
 printf "%s" "$TEXT" | wl-copy
 omarchy-notification-send -u low -g 󰴑 "$(omarchy-i18n capture.textCopied)"

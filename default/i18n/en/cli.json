@@ -117,6 +117,7 @@
   "capture.screenshotSavedCopied": "Screenshot saved and copied",
   "capture.selectWebcam": "Select Webcam",
   "capture.textCopied": "Copied text from selection to clipboard",
+  "capture.textNone": "No text found",
   "clipboard.deviceChooserFailed": "Could not choose a device",
   "clipboard.deviceOffline": "Offline",
   "clipboard.noTaildropDevices": "No devices are available for Taildrop",

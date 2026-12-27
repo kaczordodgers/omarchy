@@ -145,3 +145,46 @@ for mode in windows smart; do
   [[ $rects == *"10,40 1900x1150"* && $rects != *"10,40 940x1030"* ]] || fail "$mode picker keeps the maximized window and excludes its covered sibling" "$rects"
 done
 pass "window and screen-recording pickers keep the maximized window and exclude its covered sibling"
+
+# Capture Text needs the frozen screen for the picture, not for reading it.
+# The freeze holds a lock while it lives, so each stub can tell whether it is up.
+printf '#!/bin/bash\nexec 9>"$FREEZE"\nflock 9\nexec sleep 30\n' >"$stub_bin/hyprpicker"
+cat >"$stub_bin/slurp" <<'STUB'
+#!/bin/bash
+for _ in {1..200}; do
+  flock -n "$FREEZE" true || break
+  sleep 0.01
+done
+echo "0,0 10x10"
+STUB
+cat >"$stub_bin/grim" <<'STUB'
+#!/bin/bash
+flock -n "$FREEZE" true || echo "grim frozen" >>"$CAPTURE_LOG"
+echo picture
+STUB
+cat >"$stub_bin/tesseract" <<'STUB'
+#!/bin/bash
+[[ $(cat) == "picture" ]] && flock -w 2 "$FREEZE" true && echo "tesseract live" >>"$CAPTURE_LOG"
+printf '%s' "$OCR_TEXT"
+STUB
+printf '#!/bin/bash\necho "copied $(cat)" >>"$CAPTURE_LOG"\n' >"$stub_bin/wl-copy"
+printf '#!/bin/bash\necho "notified ${*: -1}" >>"$CAPTURE_LOG"\n' >"$stub_bin/omarchy-notification-send"
+chmod +x "$stub_bin"/*
+
+capture_text() {
+  : >"$stub_bin/log"
+  OCR_TEXT=$1 FREEZE="$stub_bin/freeze" CAPTURE_LOG="$stub_bin/log" PATH="$stub_bin:$ROOT/bin:$PATH" "$ROOT/bin/omarchy-capture-text"
+}
+
+capture_text "words" || fail "text capture succeeds when it read something"
+[[ $(<"$stub_bin/log") == $'grim frozen\ntesseract live\ncopied words\n'* ]] ||
+  fail "text capture unfreezes the screen before reading the text" "$(<"$stub_bin/log")"
+pass "text capture unfreezes the screen before reading the text"
+
+if capture_text ""; then
+  fail "text capture fails when it read nothing"
+fi
+none=$("$ROOT/bin/omarchy-i18n" capture.textNone)
+[[ $(<"$stub_bin/log") == $'grim frozen\ntesseract live\nnotified '"$none" ]] ||
+  fail "text capture says when it found no text and leaves the clipboard alone" "$(<"$stub_bin/log")"
+pass "text capture says when it found no text and leaves the clipboard alone"
